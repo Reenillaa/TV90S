@@ -9,6 +9,7 @@ import { CatalogPage } from './pages/CatalogPage';
 import { Home } from './pages/Home';
 import { MatchPage } from './pages/MatchPage';
 import { StandingsPage } from './pages/StandingsPage';
+import { MapPage } from './pages/MapPage';
 
 interface ReturnPoint {
   key: string;
@@ -37,7 +38,7 @@ export default function App() {
   const reduced = useReducedMotion();
   const { matches, ready } = useStore();
   const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
-  const [lastSport, setLastSport] = useState<Sport>(() => (route.name === 'home' || route.name === 'standings' ? route.sport : 'nfl'));
+  const [lastSport, setLastSport] = useState<Sport>(() => (route.name === 'home' || route.name === 'standings' || route.name === 'map' ? route.sport : 'nfl'));
   const [selected, setSelected] = useState<Partial<Record<Sport, string>>>(() => readSession(SEL_KEY, {}));
   const [sourceSel, setSourceSel] = useState<Record<string, string>>(() => readSession('tele90:fuentes', {}));
   const returnRef = useRef<ReturnPoint | null>(null);
@@ -48,7 +49,7 @@ export default function App() {
     withViewTransition(() => {
       flushSync(() => {
         setRoute(next);
-        if (next.name === 'home' || next.name === 'standings') setLastSport(next.sport);
+        if (next.name === 'home' || next.name === 'standings' || next.name === 'map') setLastSport(next.sport);
       });
     }, reducedRef.current);
   }, []);
@@ -89,7 +90,7 @@ export default function App() {
 
   // Al entrar en una ficha, empezar arriba. Al volver, recuperar scroll, selección y foco.
   useLayoutEffect(() => {
-    if (route.name === 'match' || route.name === 'catalog' || route.name === 'standings') {
+    if (route.name === 'match' || route.name === 'catalog' || route.name === 'standings' || route.name === 'map') {
       window.scrollTo(0, 0);
       return;
     }
@@ -106,11 +107,12 @@ export default function App() {
     target?.focus({ preventScroll: true });
   }, [route]);
 
-  const sport: Sport | null = route.name === 'home' || route.name === 'standings' ? route.sport : route.name === 'match' ? (matches.find((m) => m.id === route.id)?.sport ?? null) : null;
+  const sport: Sport | null = route.name === 'home' || route.name === 'standings' || route.name === 'map' ? route.sport : route.name === 'match' ? (matches.find((m) => m.id === route.id)?.sport ?? null) : null;
 
   return (
     <>
       <Header sport={sport ?? (route.name === 'catalog' ? null : lastSport)} onSport={(s) => go({ name: 'home', sport: s })} />
+      {route.name === 'map' && <MapPage sport={route.sport} comp={route.comp} />}
       {route.name === 'standings' && <StandingsPage sport={route.sport} comp={route.comp} onOpen={(m) => openMatch(m, null, 'standings')} />}
       {route.name === 'home' && (
         <Home

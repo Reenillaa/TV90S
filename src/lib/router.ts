@@ -5,6 +5,7 @@ import type { Sport } from './types';
 export type Route =
   | { name: 'home'; sport: Sport; comp?: string }
   | { name: 'standings'; sport: Sport; comp?: string }
+  | { name: 'map'; sport: Sport; comp?: string }
   | { name: 'match'; id: string }
   | { name: 'catalog'; tab?: string };
 
@@ -14,6 +15,7 @@ export type Route =
  * #/futbol                   Fútbol, todas las competiciones
  * #/futbol/esp.1             Fútbol, solo LaLiga
  * #/futbol/clasificacion/esp.1
+ * #/nfl/mapa   #/futbol/mapa/esp.1
  * #/partido/<id>   #/catalogo/<pestaña>
  */
 export function parseHash(hash: string): Route {
@@ -23,9 +25,11 @@ export function parseHash(hash: string): Route {
   if (head === 'catalogo') return { name: 'catalog', tab: a };
   if (head === 'futbol') {
     if (a === 'clasificacion') return { name: 'standings', sport: 'futbol', comp: compById(b)?.sport === 'futbol' ? b : 'esp.1' };
+    if (a === 'mapa') return { name: 'map', sport: 'futbol', comp: compById(b)?.sport === 'futbol' ? b : 'esp.1' };
     return { name: 'home', sport: 'futbol', comp: compById(a)?.sport === 'futbol' ? a : undefined };
   }
   if (head === 'nfl' && a === 'clasificacion') return { name: 'standings', sport: 'nfl', comp: 'nfl' };
+  if (head === 'nfl' && a === 'mapa') return { name: 'map', sport: 'nfl', comp: 'nfl' };
   return { name: 'home', sport: 'nfl' };
 }
 
@@ -37,6 +41,8 @@ export function hrefFor(route: Route): string {
       return route.tab ? `#/catalogo/${route.tab}` : '#/catalogo';
     case 'standings':
       return route.sport === 'nfl' ? '#/nfl/clasificacion' : `#/futbol/clasificacion/${route.comp ?? 'esp.1'}`;
+    case 'map':
+      return route.sport === 'nfl' ? '#/nfl/mapa' : `#/futbol/mapa/${route.comp ?? 'esp.1'}`;
     default:
       return route.sport === 'futbol' ? (route.comp ? `#/futbol/${route.comp}` : '#/futbol') : '#/';
   }

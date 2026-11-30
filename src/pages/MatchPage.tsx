@@ -2,14 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import { countdown, RollNumber, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
 import { matchVars, teamLook } from '../lib/teamLook';
 import { favKey } from '../lib/agenda';
-import { IconBack, IconPlus, IconStar } from '../components/icons';
+import { IconBack, IconClose, IconPlus, IconStar } from '../components/icons';
 import { Player } from '../components/Player';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
-import { expandEntry } from '../lib/catalog';
+import { entrySig, expandEntry } from '../lib/catalog';
 import { useStore } from '../lib/store';
 import { fmtLong } from '../lib/time';
-import type { Match, PlaybackState } from '../lib/types';
+import type { Match, PlaybackState, Source, SourceKind } from '../lib/types';
 import { domainOf, isRelative } from '../lib/url';
+
+/** Deduce el tipo de fuente y un nombre legible a partir del enlace. */
+function detectLink(url: string): { kind: SourceKind; provider: string } {
+  const lower = url.toLowerCase().split('?')[0];
+  let kind: SourceKind = 'external';
+  if (/\.(m3u8|mp4|m4v|webm)$/.test(lower)) kind = 'video';
+  else if (/^https:\/\/(www\.)?(youtube\.com\/(watch|embed|live)|youtu\.be\/|player\.vimeo\.com|vimeo\.com\/\d)/.test(lower)) kind = 'embed';
+  const host = domainOf(url);
+  const name = host.split('.').slice(-2, -1)[0] ?? host;
+  const provider = name === 'youtube' || name === 'youtu' ? 'YouTube' : name.charAt(0).toUpperCase() + name.slice(1);
+  return { kind, provider: provider || 'Mi enlace' };
+}
 
 interface Props {
   match: Match | undefined;
@@ -19,7 +31,8 @@ interface Props {
 }
 
 export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Props) {
-  const { playback, setPlayback, online, favorites, toggleFavorite, addManual, favTeams, toggleFavTeam } = useStore();
+  const { playback, setPlayback, online, favorites, toggleFavorite, addManual, favTeams, toggleFavTeam, entries, removeEntries } = useStore();
+  const [quick, setQuick] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<SourceDraft>(emptySource);
@@ -65,6 +78,36 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
     if (id === source?.id) return;
     onSelectSource(match.id, id);
     setAttempt(0);
+  };
+
+  // Enlaces propios: los que has añadido tú (a mano o importando un archivo).
+  const isMine = (x: Source) => /^(Alta manual|Archivo JSON|JSON pegado)$/.test(x.origin);
+  const myEntryKeys = (x: Source) =>
+    entries.filter((e) => e.source?.id === x.id && ((e.originId && match.originIds.includes(e.originId)) || match.signatures.includes(entrySig(e)))).map((e) => e.key);
+  const removeMine = (x: Source) => {
+    removeEntries(myEntryKeys(x));
+    if (x.id === source?.id && defaultSource) onSelectSource(match.id, defaultSource.id);
+    setFormMsg(`Enlace «${x.provider}» quitado.`);
+  };
+  const quickPreview = quick.trim() ? detectLink(quick.trim()) : null;
+  const quickAdd = () => {
+    const url = quick.trim();
+    const d = detectLink(url);
+    const { entries: es, errors } = expandEntry(
+      { sport: match.sport, competition: match.competition, home: match.home, away: match.away, start: match.start, originId: match.originIds[0], source: { kind: d.kind, provider: d.provider, url, lang: 'es' } },
+      'Alta manual',
+    );
+    if (errors.length) {
+      setFormMsg(errors[0].replace(/^[^:]*: /, ''));
+      return;
+    }
+    const r = addManual(es);
+    if (r.added) {
+      setQuick('');
+      setFormMsg('Enlace añadido a «Tus enlaces».');
+      const added = es[0]?.source;
+      if (added) onSelectSource(match.id, added.id);
+    } else setFormMsg('Ese enlace ya estaba en este partido.');
   };
 
   const submitSource = () => {
@@ -218,62 +261,128 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
           <h2 id="fuentes-titulo">
             Fuentes <span className="num">{match.sources.length}</span>
           </h2>
-          {match.sources.length === 0 ? (
-            <p className="note">Este partido aún no tiene fuentes.</p>
-          ) : (
-            <ul className="source-list" data-testid="source-list">
-              {match.sources.map((s) => (
-                <li key={s.id}>
-                  <button type="button" className="source-btn" aria-pressed={s.id === source?.id} onClick={() => select(s.id)} data-source={s.id}>
-                    <span className="kind-icon">
-                      <KindIcon kind={s.kind} />
-                    </span>
-                    <span>
-                      <strong>{s.provider}</strong>
-                      <span className="line">
-                        <span>{KIND_LABEL[s.kind]}</span>
-                        <span>{isRelative(s.url) ? 'Tele90 (local)' : domainOf(s.url)}</span>
-                        {langName(s.lang) && <span>{langName(s.lang)}</span>}
-                      </span>
-                      <StateLine state={s.kind === 'external' ? { kind: 'external' } : playback[s.id]} kind={s.kind} />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="add-source">
-            {!adding ? (
-              <button type="button" className="ghost" onClick={() => setAdding(true)}>
-                <IconPlus />
-                Añadir fuente
-              </button>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  submitSource();
-                }}
-              >
-                <SourceFields value={draft} onChange={setDraft} idPrefix="ficha" />
-                <div className="row-actions">
-                  <button className="small-btn primary" type="submit">
-                    Guardar fuente
-                  </button>
-                  <button className="small-btn" type="button" onClick={() => setAdding(false)}>
-                    Cancelar
-                  </button>
-                </div>
-                {formMsg && (
-                  <p className="note" role="status">
-                    {formMsg}
-                  </p>
-                )}
-              </form>
-            )}
+          <div data-testid="source-list" className="source-groups">
+            {[
+              ['Oficiales y datos', match.sources.filter((x) => !isMine(x))],
+              ['Tus enlaces', match.sources.filter(isMine)],
+            ].map(([title, list]) => {
+              const items = list as Source[];
+              const mine = title === 'Tus enlaces';
+              if (!mine && items.length === 0) return null;
+              return (
+                <section key={title as string} className="source-group" data-mine={mine || undefined}>
+                  <h3>
+                    {title as string}
+                    {mine && <span className="num">{items.length}</span>}
+                  </h3>
+                  {items.length === 0 ? (
+                    <p className="note empty-mine">Aún no has añadido enlaces a este partido. Pega uno abajo.</p>
+                  ) : (
+                    <ul className="source-list">
+                      {items.map((s) => (
+                        <li key={s.id} className="source-item">
+                          <button type="button" className="source-btn" aria-pressed={s.id === source?.id} onClick={() => select(s.id)} data-source={s.id}>
+                            <span className="kind-icon">
+                              <KindIcon kind={s.kind} />
+                            </span>
+                            <span>
+                              <strong>{s.provider}</strong>
+                              <span className="line">
+                                <span>{KIND_LABEL[s.kind]}</span>
+                                <span>{isRelative(s.url) ? 'Tele90 (local)' : domainOf(s.url)}</span>
+                                {langName(s.lang) && <span>{langName(s.lang)}</span>}
+                              </span>
+                              <StateLine state={s.kind === 'external' ? { kind: 'external' } : playback[s.id]} kind={s.kind} />
+                            </span>
+                          </button>
+                          {mine && (
+                            <button type="button" className="remove-link" onClick={() => removeMine(s)} aria-label={`Quitar ${s.provider}`} title="Quitar enlace">
+                              <IconClose />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
           </div>
-          <p className="note">Tele90 no muestra anuncios. Lo que veas en webs y reproductores de terceros depende de cada proveedor.</p>
+
+          <form
+            className="quick-link"
+            onSubmit={(e) => {
+              e.preventDefault();
+              quickAdd();
+            }}
+          >
+            <label htmlFor="enlace-rapido" className="sr-only">
+              Enlace para este partido
+            </label>
+            <div className="quick-row">
+              <input
+                id="enlace-rapido"
+                value={quick}
+                onChange={(e) => setQuick(e.target.value)}
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Pega un enlace (https://…)"
+                data-testid="quick-link"
+              />
+              {'clipboard' in navigator && 'readText' in navigator.clipboard && (
+                <button
+                  type="button"
+                  className="small-btn"
+                  onClick={async () => {
+                    try {
+                      setQuick((await navigator.clipboard.readText()).trim());
+                    } catch {
+                      setFormMsg('El navegador no deja leer el portapapeles: pégalo a mano.');
+                    }
+                  }}
+                >
+                  Pegar
+                </button>
+              )}
+              <button type="submit" className="small-btn primary" disabled={!quick.trim()} aria-label="Añadir enlace">
+                <IconPlus width={14} height={14} /> Añadir
+              </button>
+            </div>
+            {quick.trim() && quickPreview && (
+              <p className="note quick-preview">
+                Se añadirá como <strong>{KIND_LABEL[quickPreview.kind]}</strong> con el nombre <strong>{quickPreview.provider}</strong>.
+              </p>
+            )}
+            <button type="button" className="linkish" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+              {adding ? 'Menos opciones' : 'Más opciones (nombre, tipo e idioma)'}
+            </button>
+          </form>
+          {adding && (
+            <form
+              className="add-source"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitSource();
+              }}
+            >
+              <SourceFields value={draft} onChange={setDraft} idPrefix="ficha" />
+              <div className="row-actions">
+                <button className="small-btn primary" type="submit">
+                  Guardar fuente
+                </button>
+                <button className="small-btn" type="button" onClick={() => setAdding(false)}>
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+          {formMsg && (
+            <p className="note" role="status">
+              {formMsg}
+            </p>
+          )}
+          <p className="note">Tus enlaces se guardan solo en este navegador. Tele90 no muestra anuncios; lo que veas en webs de terceros depende de cada una.</p>
         </aside>
       </div>
     </main>

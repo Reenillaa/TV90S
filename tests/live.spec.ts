@@ -63,6 +63,39 @@ test.describe('datos en tiempo real', () => {
     await expect(page.locator('.cup-card')).toHaveCount(10);
   });
 
+  test('mapa de la NFL: 32 escudos, ficha al tocar y filtro por división', async ({ page }) => {
+    await page.goto('/#/nfl/mapa');
+    await expect(page.getByTestId('team-map').locator('.map-pin')).toHaveCount(32);
+    await page.locator('.map-pin[aria-label^="Kansas City Chiefs"]').click();
+    const card = page.locator('.map-card');
+    await expect(card).toContainText('Kansas City Chiefs');
+    await expect(card).toContainText('Playoffs');
+    await page.getByRole('button', { name: 'AFC West' }).click();
+    await expect(page.locator('.map-markers > g[data-off]')).toHaveCount(28);
+    // Teclado: Enter sobre un escudo abre su ficha
+    await page.locator('.map-pin[aria-label^="Buffalo Bills"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toContainText('Buffalo Bills');
+  });
+
+  test('mapa de LaLiga con los 20 equipos sobre España', async ({ page }) => {
+    await page.goto('/#/futbol/mapa/esp.1');
+    await expect(page.getByTestId('team-map').locator('.map-pin')).toHaveCount(20);
+    await expect(page.locator('.st-head h1')).toHaveText('Mapa de LaLiga');
+    await expect(page.locator('.st-head')).not.toContainText('Sin ubicación');
+  });
+
+  test('LaLiga: carrera por el título, lucha por la permanencia y zonas', async ({ page }) => {
+    await page.goto('/#/futbol/clasificacion/esp.1');
+    const races = page.locator('.race');
+    await expect(races.first()).toContainText('Carrera por el título');
+    await expect(races.first().locator('li').first()).toContainText('Barcelona');
+    await expect(races.nth(1)).toContainText('Lucha por la permanencia');
+    await expect(races.nth(1)).toContainText('Málaga');
+    await expect(page.locator('.zone-divider').first()).toContainText('Champions');
+    await expect(page.locator('.st-row[data-podium="1"]')).toContainText('Barcelona');
+  });
+
   test('un partido terminado ofrece el resumen del canal oficial y la ficha de ESPN', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('hero-cta').click();

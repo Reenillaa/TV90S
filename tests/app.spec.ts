@@ -132,6 +132,28 @@ test.describe('reproducción', () => {
     await expect(page.locator('.player-chin .state')).toContainText('Reproducción confirmada');
   });
 
+  test('tus enlaces: alta rápida, tipo deducido, persistencia y borrado', async ({ page }) => {
+    await page.goto('/#/partido/demo-nfl-kc-bal');
+    const mine = page.locator('.source-group[data-mine]');
+    await expect(mine).toContainText('Aún no has añadido enlaces');
+    await page.getByTestId('quick-link').fill('https://www.example.org/partidos/kc-bal');
+    await expect(page.locator('.quick-preview')).toContainText('Página externa');
+    await page.getByRole('button', { name: 'Añadir enlace' }).click();
+    await expect(mine.locator('.source-item')).toHaveCount(1);
+    await expect(mine).toContainText('Example');
+    await expect(mine).toContainText('example.org');
+    await page.reload();
+    await expect(page.locator('.source-group[data-mine] .source-item')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Quitar Example' }).click();
+    await expect(page.locator('.source-group[data-mine] .source-item')).toHaveCount(0);
+    // Un vídeo directo se detecta por la extensión
+    await page.getByTestId('quick-link').fill('https://cdn.example.org/clip.m3u8');
+    await expect(page.locator('.quick-preview')).toContainText('Vídeo directo');
+    await page.getByTestId('quick-link').fill('javascript:alert(1)');
+    await page.getByRole('button', { name: 'Añadir enlace' }).click();
+    await expect(page.locator('.match-page')).toContainText('Esquema no permitido');
+  });
+
   test('las páginas externas muestran el dominio y piden un clic explícito', async ({ page }) => {
     await page.goto('/#/partido/demo-nfl-ne-buf');
     await page.locator('.source-btn', { hasText: 'DAZN' }).click();

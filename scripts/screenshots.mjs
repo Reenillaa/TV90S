@@ -59,9 +59,18 @@ for (const [name, opts] of targets) {
   await page.waitForTimeout(2200);
   await page.screenshot({ path: `docs/screenshots/futbol-${name}.jpg`, type: 'jpeg', quality: 82 });
   // Clasificaciones
-  for (const [file, hash] of [['clasificacion-nfl', '#/nfl/clasificacion'], ['clasificacion-laliga', '#/futbol/clasificacion/esp.1']]) {
+  for (const [file, hash] of [
+    ['clasificacion-nfl', '#/nfl/clasificacion'],
+    ['clasificacion-laliga', '#/futbol/clasificacion/esp.1'],
+    ['mapa-nfl', '#/nfl/mapa'],
+    ['mapa-laliga', '#/futbol/mapa/esp.1'],
+  ]) {
     await page.goto(`${BASE}${hash}`);
-    await page.waitForSelector('.st-head');
+    await page.waitForSelector(hash.includes('mapa') ? '.map-svg' : '.st-head');
+    if (hash.includes('mapa')) {
+      await page.waitForTimeout(2200);
+      await page.locator('.map-pin').nth(3).click();
+    }
     await settle(page);
     await page.waitForTimeout(1800);
     await page.screenshot({ path: `docs/screenshots/${file}-${name}.jpg`, type: 'jpeg', quality: 82 });

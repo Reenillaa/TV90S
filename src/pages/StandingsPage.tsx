@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { nick, TeamLogo } from '../components/bits';
 import { IconStar } from '../components/icons';
 import { CompLogo, SubNav } from '../components/SubNav';
@@ -211,6 +211,25 @@ function LeagueView({ data }: { data: LeagueStandings }) {
   const topZone = zones.find((z) => z.tone === 'top');
   const bottomZone = zones.find((z) => z.tone === 'bottom');
   const isUcl = comp.kind === 'ucl';
+  const leaderPts = Math.max(1, ...rows.map((r) => r.pts));
+  // Tarjetas de «carrera»: arriba y abajo de la tabla.
+  const race = (pick: (id: string) => number, n: number) =>
+    odds
+      ? [...rows]
+          .map((r) => ({ r, p: pick(r.id) }))
+          .filter((x) => x.p >= 0.005)
+          .sort((a, b) => b.p - a.p)
+          .slice(0, n)
+      : [];
+  const titleRace = race((id) => (isUcl ? (odds?.get(id)?.top ?? 0) : (odds?.get(id)?.first ?? 0)), 4);
+  const bottomRace = isUcl
+    ? race((id) => {
+        const o = odds?.get(id);
+        if (!o) return 0;
+        const t24 = o.top + o.second;
+        return t24 > 0.05 && t24 < 0.95 ? 1 - Math.abs(t24 - 0.5) : 0;
+      }, 4).map((x) => ({ r: x.r, p: (odds?.get(x.r.id)?.top ?? 0) + (odds?.get(x.r.id)?.second ?? 0) }))
+    : race((id) => odds?.get(id)?.bottom ?? 0, 4);
   return (
     <>
       <header className="st-head" style={{ ['--accent' as string]: comp.accent }}>
@@ -222,6 +241,41 @@ function LeagueView({ data }: { data: LeagueStandings }) {
           </p>
         </div>
       </header>
+      {(titleRace.length > 0 || bottomRace.length > 0) && (
+        <div className="races">
+          {[
+            [isUcl ? 'Directos a octavos' : 'Carrera por el título', isUcl ? 'Probabilidad de acabar entre los 8 primeros' : 'Probabilidad de ser campeón', titleRace, 'top'] as const,
+            [isUcl ? 'En el alambre' : 'Lucha por la permanencia', isUcl ? 'Probabilidad de entrar en el top 24' : 'Probabilidad de descender', bottomRace, 'bottom'] as const,
+          ].map(([title, sub, list, tone]) =>
+            list.length ? (
+              <section className="race" data-tone={tone} key={title}>
+                <h2>{title}</h2>
+                <p>{sub}</p>
+                <ol>
+                  {list.map(({ r, p }, i) => {
+                    const look = teamLook('futbol', r.team);
+                    return (
+                      <li key={r.id} style={{ ['--c1' as string]: look.c1, ['--c2' as string]: look.glow, ['--i' as string]: i }}>
+                        <TeamLogo team={r.team} sport="futbol" size={40} />
+                        <span className="race-team">
+                          <strong>{r.team.name}</strong>
+                          <span className="num">
+                            {r.rank}.º, {r.pts} pts
+                          </span>
+                        </span>
+                        <span className="race-bar" aria-hidden="true">
+                          <span style={{ width: `${Math.max(2, p * 100)}%` }} />
+                        </span>
+                        <span className="race-pct num">{pct(p)}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            ) : null,
+          )}
+        </div>
+      )}
       <ul className="zones-legend">
         {zones.map((z) => (
           <li key={z.label} data-tone={z.tone}>
@@ -260,15 +314,28 @@ function LeagueView({ data }: { data: LeagueStandings }) {
         {rows.map((r, i) => {
           const o = odds?.get(r.id);
           const z = zoneOf(r.rank);
+          const prevZone = i > 0 ? zoneOf(rows[i - 1].rank) : undefined;
           const look = teamLook('futbol', r.team);
           return (
+            <Fragment key={r.id}>
+              {z && z !== prevZone && (
+                <div className="zone-divider" data-tone={z.tone} role="presentation">
+                  {z.label}
+                </div>
+              )}
+              {!z && prevZone && (
+                <div className="zone-divider" role="presentation">
+                  Zona media
+                </div>
+              )}
             <div
               className="st-row"
               role="row"
               key={r.id}
               data-zone={z?.tone}
               data-fav={favTeams.includes(favKey('futbol', r.team)) || undefined}
-              style={{ ['--c1' as string]: look.c1, ['--c2' as string]: look.glow, ['--i' as string]: Math.min(i, 20) }}
+              style={{ ['--c1' as string]: look.c1, ['--c2' as string]: look.glow, ['--i' as string]: Math.min(i, 20), ['--pts' as string]: r.pts / leaderPts }}
+              data-podium={r.rank <= 3 ? r.rank : undefined}
             >
               <span role="cell" className="pos num">
                 {r.rank}
@@ -304,6 +371,7 @@ function LeagueView({ data }: { data: LeagueStandings }) {
                 {o ? <Odds p={o.bottom} team={r.team} sport="futbol" label={bottomZone?.label ?? 'Descenso'} /> : '–'}
               </span>
             </div>
+            </Fragment>
           );
         })}
       </div>

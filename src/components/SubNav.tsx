@@ -54,25 +54,29 @@ export function DataStatus() {
   );
 }
 
-export function SubNav({ route }: { route: Extract<Route, { name: 'home' | 'standings' }> }) {
+export function SubNav({ route }: { route: Extract<Route, { name: 'home' | 'standings' | 'map' }> }) {
   const { matches, data } = useStore();
   const sport: Sport = route.sport;
   const view = route.name;
   const comps = compsOf(sport);
   // En fútbol solo se ofrecen competiciones con partidos o con clasificación.
   const withMatches = new Set(matches.filter((m) => m.sport === sport).map((m) => m.comp));
-  const visible = sport === 'futbol' ? comps.filter((c) => view === 'standings' ? c.kind !== 'cup' || withMatches.has(c.id) : withMatches.has(c.id) || data.status === 'ok') : [];
+  const visible = sport === 'futbol' ? comps.filter((c) => (view === 'home' ? withMatches.has(c.id) || data.status === 'ok' : c.kind !== 'cup' || withMatches.has(c.id))) : [];
   const active = route.comp;
+  const compFor = sport === 'futbol' ? (active ?? 'esp.1') : 'nfl';
   return (
     <nav className="subnav" aria-label="Secciones">
       <div className="subnav-row">
         <div className="subnav-tabs" role="tablist" data-view={view}>
           <span className="tab-thumb" aria-hidden="true" />
-          <a role="tab" aria-selected={view === 'home'} href={hrefFor({ name: 'home', sport, comp: view === 'standings' && sport === 'futbol' ? active : undefined })}>
+          <a role="tab" aria-selected={view === 'home'} href={hrefFor({ name: 'home', sport, comp: view !== 'home' && sport === 'futbol' ? active : undefined })}>
             Partidos
           </a>
-          <a role="tab" aria-selected={view === 'standings'} href={hrefFor({ name: 'standings', sport, comp: sport === 'futbol' ? (active ?? 'esp.1') : 'nfl' })}>
+          <a role="tab" aria-selected={view === 'standings'} href={hrefFor({ name: 'standings', sport, comp: compFor })}>
             Clasificación
+          </a>
+          <a role="tab" aria-selected={view === 'map'} href={hrefFor({ name: 'map', sport, comp: compFor })} data-testid="tab-mapa">
+            Mapa
           </a>
         </div>
         <DataStatus />
