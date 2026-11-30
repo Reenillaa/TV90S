@@ -19,6 +19,8 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 function Report({ r }: { r: ImportReport | null }) {
   if (!r) return null;
   const nothing = r.added === 0 && r.updated === 0 && r.pending === 0;
@@ -27,7 +29,7 @@ function Report({ r }: { r: ImportReport | null }) {
       <strong>
         {nothing && r.errors.length === 0
           ? `Sin cambios: ${r.unchanged} emisiones ya estaban en el catálogo.`
-          : `${r.added} emisiones nuevas, ${r.updated} actualizadas, ${r.unchanged} ya estaban.`}
+          : `${plural(r.added, 'emisión nueva', 'emisiones nuevas')}, ${plural(r.updated, 'actualizada', 'actualizadas')}, ${r.unchanged} ya estaban.`}
       </strong>
       <ul>
         <li>

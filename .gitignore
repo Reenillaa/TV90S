@@ -6,3 +6,4 @@ playwright-report
 .DS_Store
 *.local
 .claude/settings.local.json
+dist-test-*

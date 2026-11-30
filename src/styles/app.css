@@ -633,7 +633,7 @@ a {
 }
 
 .tv-track {
-  --item: clamp(250px, 72vw, 390px);
+  --item: clamp(240px, 66vw, 390px);
   position: relative;
   display: flex;
   gap: clamp(4px, 1.4vw, 18px);

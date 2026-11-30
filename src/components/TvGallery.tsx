@@ -25,6 +25,9 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
   const [active, setActive] = useState(initialIndex);
   const activeRef = useRef(active);
   activeRef.current = active;
+  // Destino de un desplazamiento programado (flechas o teclado): evita que la
+  // selección parpadee hacia atrás mientras el scroll suave está en marcha.
+  const lockRef = useRef<number | null>(null);
 
   const paint = useCallback(() => {
     const track = trackRef.current;
@@ -44,6 +47,10 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
         nearest = i;
       }
     });
+    if (lockRef.current !== null) {
+      if (nearest !== lockRef.current) return;
+      lockRef.current = null;
+    }
     if (nearest !== activeRef.current) {
       activeRef.current = nearest;
       setActive(nearest);
@@ -74,10 +81,19 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
         });
     };
     track.addEventListener('scroll', onScroll, { passive: true });
+    const release = () => {
+      lockRef.current = null;
+    };
+    track.addEventListener('pointerdown', release, { passive: true });
+    track.addEventListener('wheel', release, { passive: true });
+    track.addEventListener('touchstart', release, { passive: true });
     const ro = new ResizeObserver(() => paint());
     ro.observe(track);
     return () => {
       track.removeEventListener('scroll', onScroll);
+      track.removeEventListener('pointerdown', release);
+      track.removeEventListener('wheel', release);
+      track.removeEventListener('touchstart', release);
       ro.disconnect();
       if (raf) cancelAnimationFrame(raf);
     };
@@ -94,6 +110,7 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
     const slot = tvRefs.current[idx]?.parentElement;
     const track = trackRef.current;
     if (!slot || !track) return;
+    lockRef.current = idx;
     track.scrollTo({ left: slot.offsetLeft + slot.offsetWidth / 2 - track.clientWidth / 2, behavior: reduced ? 'auto' : 'smooth' });
     activeRef.current = idx;
     setActive(idx);
