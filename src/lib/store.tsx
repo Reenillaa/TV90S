@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { demoEntries } from '../data/demo';
+import { liveEnabled, setLiveEnabled, useLive, type LiveState } from './live/useLive';
 import { addEntries, buildCatalog, exportCatalog, parseCatalog } from './catalog';
 import { dbGet, dbSet } from './db';
 import type { Correction, Doubt, Entry, Match, PendingSource, PlaybackState } from './types';
@@ -20,8 +21,23 @@ export interface ImportReport {
   matchesAfter: number;
 }
 
+export interface DataInfo {
+  mode: 'live' | 'demo';
+  status: LiveState['status'];
+  updatedAt?: string;
+  stale: boolean;
+  failed: string[];
+  logos: Record<string, string>;
+  nfl?: LiveState['nfl'];
+}
+
 interface StoreValue {
   ready: boolean;
+  data: DataInfo;
+  setLiveMode: (on: boolean) => void;
+  refreshLive: () => void;
+  favTeams: string[];
+  toggleFavTeam: (key: string) => void;
   online: boolean;
   offlineSnapshot: Snapshot | null;
   matches: Match[];
@@ -62,6 +78,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [playback, setPlaybackMap] = useState<Record<string, PlaybackState>>({});
   const demo = useMemo(() => demoEntries(), []);
+  const [liveOn, setLiveOn] = useState(liveEnabled);
+  const live = useLive(liveOn);
+  const [favTeams, setFavTeams] = useState<string[]>([]);
+  const [idbReady, setIdbReady] = useState(false);
+  // Partidos base: tiempo real si hay datos; la demo si no (o si se elige la demo).
+  const base = useMemo(() => (live.status === 'ok' ? live.entries : live.status === 'loading' ? [] : demo), [live.status, live.entries, demo]);
+  const baseRef = useRef(base);
+  baseRef.current = base;
   const snapshotSaved = useRef(false);
 
   // Referencias para que las importaciones encadenadas lean siempre el último estado.
@@ -78,14 +102,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       dbGet<Correction[]>('corrections'),
       dbGet<PendingSource[]>('pending'),
       dbGet<Snapshot>('snapshot'),
-    ]).then(([e, f, c, p, s]) => {
+      dbGet<string[]>('favTeams'),
+    ]).then(([e, f, c, p, s, ft]) => {
       if (!alive) return;
       setEntries(e ?? []);
       setFavorites(f ?? []);
       setCorrections(c ?? []);
       setPending(p ?? []);
       setSnapshot(s ?? null);
-      setReady(true);
+      setFavTeams(ft ?? []);
+      setIdbReady(true);
     });
     const on = () => setOnline(true);
     const off = () => setOnline(false);
@@ -98,7 +124,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const built = useMemo(() => buildCatalog([...demo, ...entries], corrections), [demo, entries, corrections]);
+  useEffect(() => {
+    setReady(idbReady && live.status !== 'loading');
+  }, [idbReady, live.status]);
+
+  const built = useMemo(() => buildCatalog([...base, ...entries], corrections), [base, entries, corrections]);
 
   // Agenda guardada para usarla sin conexión.
   useEffect(() => {
@@ -124,15 +154,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const commitEntries = useCallback(
     (incoming: Entry[], errors: string[], pendingCount = 0): ImportReport => {
-      const before = buildCatalog([...demo, ...entriesRef.current], correctionsRef.current).matches.length;
+      const before = buildCatalog([...baseRef.current, ...entriesRef.current], correctionsRef.current).matches.length;
       const res = addEntries(entriesRef.current, incoming);
       entriesRef.current = res.entries;
       setEntries(res.entries);
       persist('entries', res.entries);
-      const after = buildCatalog([...demo, ...res.entries], correctionsRef.current).matches.length;
+      const after = buildCatalog([...baseRef.current, ...res.entries], correctionsRef.current).matches.length;
       return { added: res.added, updated: res.updated, unchanged: res.unchanged, pending: pendingCount, errors, matchesBefore: before, matchesAfter: after };
     },
-    [demo, persist],
+    [persist],
   );
 
   const importText = useCallback(
@@ -243,6 +273,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
+  const toggleFavTeam = useCallback(
+    (key: string) => {
+      setFavTeams((prev) => {
+        const next = prev.includes(key) ? prev.filter((k) => k !== key) : [key, ...prev];
+        persist('favTeams', next);
+        return next;
+      });
+    },
+    [persist],
+  );
+
+  const setLiveMode = useCallback((on: boolean) => {
+    setLiveEnabled(on);
+    setLiveOn(on);
+  }, []);
+
   const removeEntries = useCallback(
     (keys: string[]) => {
       const drop = new Set(keys);
@@ -263,12 +309,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const offlineSnapshot = !online && snapshot ? snapshot : null;
   const value: StoreValue = {
     ready,
+    data: { mode: liveOn ? 'live' : 'demo', status: live.status, updatedAt: live.updatedAt, stale: live.stale, failed: live.failed, logos: live.logos, nfl: live.nfl },
+    setLiveMode,
+    refreshLive: live.refresh,
+    favTeams,
+    toggleFavTeam,
     online,
     offlineSnapshot,
     matches: offlineSnapshot ? offlineSnapshot.matches : built.matches,
     doubts: built.doubts,
     entries,
-    allEntries: [...demo, ...entries],
+    allEntries: [...base, ...entries],
     favorites,
     pending,
     corrections,

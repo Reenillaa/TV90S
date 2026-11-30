@@ -40,6 +40,11 @@ export interface Entry {
   originId?: string;
   demo?: boolean;
   venue?: string;
+  /** Datos en tiempo real: competición (id ESPN), ciudad, cadenas de TV y ronda. */
+  comp?: string;
+  city?: string;
+  tv?: string;
+  round?: string;
   source?: Source;
   addedAt: string;
 }
@@ -56,6 +61,12 @@ export interface Match {
   clock?: string;
   demo: boolean;
   venue?: string;
+  comp?: string;
+  city?: string;
+  tv?: string;
+  round?: string;
+  /** Viene de la fuente de datos en tiempo real. */
+  live?: boolean;
   originIds: string[];
   signatures: string[];
   teamKeys: [string, string];

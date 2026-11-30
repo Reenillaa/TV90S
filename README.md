@@ -73,6 +73,24 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 
 **`https://ntv.st/matches/raptor`.** Es una página de terceros. No publica una API ni un feed documentados: su web usa un endpoint interno sin documentar, y por eso no hay adaptador. Se añade a mano como «Página externa» en *Añadir partido* o desde la ficha con «Añadir fuente». No se asume que su reproductor admita incrustación.
 
+## Datos en tiempo real
+
+- **Fuente:** API pública de ESPN (`site.api.espn.com`), leída desde el navegador. No está documentada oficialmente: si falla o cambia, la app enseña la última copia guardada (hasta 12 h) o la demo, y lo indica arriba a la derecha.
+- **Cobertura:**
+  - NFL: semana actual, siguiente y anterior, y clasificación por divisiones.
+  - Ligas: LaLiga, Premier League, Serie A, Bundesliga y Ligue 1.
+  - UEFA: Champions, Europa League y Conference.
+  - Copas: Copa del Rey y Supercopa de España.
+- **Refresco:** cada minuto lo que esté en juego, cada 10 minutos todo, y al volver a la pestaña. Se desactiva en *Catálogo → Ajustes*.
+- **Portada:** primero los partidos de los equipos que sigues (estrella en la clasificación o en la ficha); después, lo que está en directo o lo último que ha terminado. Encima de las teles se elige entre *Destacados*, *Próximamente* y *Resultados*.
+- **Clasificación NFL:** cuadro de playoffs (cabezas de serie 1–7, ronda libre, en la pelea), divisiones y probabilidades de playoffs, de ganar la división y de ronda libre. Se calculan con 10.000 simulaciones del calendario restante: fuerza según la diferencia de puntos con incertidumbre, formato de 4 campeones de división y 3 comodines, y desempates simplificados.
+- **Clasificación de fútbol:** zonas según la propia clasificación y probabilidades de campeón, Champions y descenso (en las competiciones UEFA, top 8 y top 24). Se simulan los puntos que quedan según el rendimiento actual. Las copas se muestran por rondas.
+- **Fuentes de cada partido:**
+  - Proveedores oficiales sugeridos en España (los derechos cambian por temporada; si no hay ninguno claro, no se inventa).
+  - Si el partido ya se ha jugado: el **resumen en el canal oficial de YouTube** de la competición (@NFL, @LaLiga, @premierleague, @seriea, @Bundesliga, @Ligue1, @UEFA, @RFEF) y la ficha con jugadas y estadísticas de ESPN.
+- **Lo que no se incluye:** listas de webs de retransmisión o de partidos completos sin derechos (por ejemplo, la sección de deportes en directo de FMHY, nfl-video.com o los foros de Rojadirecta).
+- **Pruebas:** usan respuestas reales de ESPN grabadas el 30-11-2026 (`tests/fixtures/espn`).
+
 ## Animaciones
 
 Todas salen de la metáfora del televisor y se apagan con «reducir movimiento»:
@@ -122,7 +140,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 37 de 37 (también 3 veces seguidas: 111 de 111) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 51 de 51 (también 3 veces seguidas: 153 de 153) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.

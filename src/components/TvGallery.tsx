@@ -2,12 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { fmtDay, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
 import { matchVars } from '../lib/teamLook';
+import type { GalleryMode } from '../lib/agenda';
 import { DemoBadge, nick, ProgressBar, RollNumber, StatusBadge, TeamLogo } from './bits';
 import { IconLeft, IconRight } from './icons';
 
 interface Props {
   sport: Sport;
   matches: Match[];
+  mode: GalleryMode;
+  onMode: (m: GalleryMode) => void;
   selectedId?: string;
   reduced: boolean;
   onSelect: (id: string) => void;
@@ -19,7 +22,26 @@ function describe(m: Match) {
   return `${m.home.name} contra ${m.away.name}. ${m.competition}, ${state}. ${m.sources.length} fuentes.`;
 }
 
-export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpen }: Props) {
+const MODES: [GalleryMode, string][] = [
+  ['destacados', 'Destacados'],
+  ['proximos', 'Próximamente'],
+  ['resultados', 'Resultados'],
+];
+
+function ModeSwitch({ mode, onMode }: { mode: GalleryMode; onMode: (m: GalleryMode) => void }) {
+  return (
+    <div className="mode-switch" role="tablist" aria-label="Qué partidos ver" data-mode={mode}>
+      <span className="mode-thumb" aria-hidden="true" />
+      {MODES.map(([k, label]) => (
+        <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => onMode(k)} data-testid={`mode-${k}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function TvGallery({ sport, matches, mode, onMode, selectedId, reduced, onSelect, onOpen }: Props) {
   const trackRef = useRef<HTMLDivElement>(null);
   const tvRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const initialIndex = Math.max(0, matches.findIndex((m) => m.id === selectedId));
@@ -136,8 +158,9 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
       <section className="section" aria-labelledby="galeria-titulo">
         <div className="section-head">
           <h2 id="galeria-titulo">Partidos</h2>
+          <ModeSwitch mode={mode} onMode={onMode} />
         </div>
-        <p className="agenda-empty">No hay partidos de {label} en el catálogo.</p>
+        <p className="agenda-empty">{mode === 'proximos' ? `No hay próximos partidos de ${label}.` : mode === 'resultados' ? `No hay resultados recientes de ${label}.` : `No hay partidos de ${label} ahora mismo.`}</p>
       </section>
     );
   }
@@ -151,6 +174,7 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
             {active + 1} de {matches.length} en {label}
           </p>
         </div>
+        <ModeSwitch mode={mode} onMode={onMode} />
         <div className="gallery-controls">
           <button className="round-btn" type="button" onClick={() => go(active - 1)} disabled={active === 0} aria-label="Partido anterior">
             <IconLeft />

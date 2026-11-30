@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { countdown, RollNumber, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
 import { matchVars, teamLook } from '../lib/teamLook';
+import { favKey } from '../lib/agenda';
 import { IconBack, IconPlus, IconStar } from '../components/icons';
 import { Player } from '../components/Player';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
@@ -18,7 +19,7 @@ interface Props {
 }
 
 export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Props) {
-  const { playback, setPlayback, online, favorites, toggleFavorite, addManual } = useStore();
+  const { playback, setPlayback, online, favorites, toggleFavorite, addManual, favTeams, toggleFavTeam } = useStore();
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<SourceDraft>(emptySource);
@@ -130,7 +131,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
             ) : (
               'vs'
             )}
-            {match.status === 'live' && match.clock && <small>{match.clock}</small>}
+            {match.status !== 'scheduled' && match.clock && <small>{match.clock}</small>}
           </span>
           <span className="side away">
             <TeamLogo team={match.away} sport={match.sport} size={84} />
@@ -141,6 +142,18 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
           </span>
         </h1>
         <ProgressBar match={match} />
+        <div className="follow-row">
+          {(['home', 'away'] as const).map((side) => {
+            const key = favKey(match.sport, match[side]);
+            const on = favTeams.includes(key);
+            return (
+              <button key={side} type="button" className="follow-btn" aria-pressed={on} onClick={() => toggleFavTeam(key)}>
+                <IconStar filled={on} />
+                {on ? `Siguiendo a ${nick(match[side].name, match.sport)}` : `Seguir a ${nick(match[side].name, match.sport)}`}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       <dl className="facts" data-testid="match-facts">
@@ -161,7 +174,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
           <dt>Sede</dt>
           <dd>
             {match.venue ?? 'Sin confirmar'}
-            {teamLook(match.sport, match.home).city && <span>{teamLook(match.sport, match.home).city}</span>}
+            {(match.city ?? teamLook(match.sport, match.home).city) && <span>{match.city ?? teamLook(match.sport, match.home).city}</span>}
           </dd>
         </div>
         <div>
@@ -178,6 +191,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
                 <>
                   {parts.length ? parts.join(', ') : 'Ninguna todavía'}
                   {langText && <span>{langText}</span>}
+                  {match.tv && <span>TV en EE. UU.: {match.tv}</span>}
                 </>
               );
             })()}

@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { blockEspn } from './espn';
+
+// Estas pruebas usan la demo: sin datos en tiempo real.
+test.beforeEach(async ({ context }) => {
+  await blockEspn(context);
+});
 
 const FIXTURE = readFileSync('tests/fixtures/patriots-5-emisiones.json', 'utf8');
 
@@ -32,8 +38,9 @@ test.describe('galería', () => {
   test('escritorio: teclado, Enter abre y Volver devuelve el foco', async ({ page }, info) => {
     test.skip(info.project.name !== 'escritorio');
     await page.goto('/');
+    await expect(page.getByTestId('hero-cta')).toBeVisible();
     // Tabular hasta la galería
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 30; i++) {
       await page.keyboard.press('Tab');
       if (await page.evaluate(() => document.activeElement?.classList.contains('tv'))) break;
     }

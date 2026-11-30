@@ -491,9 +491,21 @@ function MyEntries() {
 
 function Settings() {
   const logos = useLogosEnabled();
+  const { data, setLiveMode } = useStore();
+  const liveOn = data.mode === 'live';
   return (
     <section className="panel">
       <h2>Ajustes</h2>
+      <div className="setting" style={{ marginBottom: 18 }}>
+        <div>
+          <strong id="ajuste-datos">Datos en tiempo real</strong>
+          <p>
+            Calendario, resultados y clasificaciones de la NFL y de las grandes competiciones de fútbol, leídos de ESPN desde tu navegador. Si no hay conexión
+            o la fuente falla, se muestra la última copia guardada o la demo.
+          </p>
+        </div>
+        <button type="button" role="switch" className="switch" aria-checked={liveOn} aria-labelledby="ajuste-datos" onClick={() => setLiveMode(!liveOn)} data-testid="live-switch" />
+      </div>
       <div className="setting">
         <div>
           <strong id="ajuste-escudos">Escudos oficiales</strong>

@@ -1,4 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { blockEspn } from './espn';
+
+// Estas pruebas usan la demo: sin datos en tiempo real.
+test.beforeEach(async ({ context }) => {
+  await blockEspn(context);
+});
 
 // Navegador sin WebGL y con «reducir movimiento»: se usa la imagen estática del balón.
 test.use({ reducedMotion: 'reduce', launchOptions: { args: ['--disable-webgl', '--disable-3d-apis'] } });

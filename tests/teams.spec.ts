@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { blockEspn } from './espn';
+
+// Estas pruebas usan la demo: sin datos en tiempo real.
+test.beforeEach(async ({ context }) => {
+  await blockEspn(context);
+});
 
 const PNG = readFileSync('public/icons/icon-192.png');
 

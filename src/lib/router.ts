@@ -1,24 +1,45 @@
 import { useEffect, useState } from 'react';
+import { compById } from '../data/competitions';
 import type { Sport } from './types';
 
 export type Route =
-  | { name: 'home'; sport: Sport }
+  | { name: 'home'; sport: Sport; comp?: string }
+  | { name: 'standings'; sport: Sport; comp?: string }
   | { name: 'match'; id: string }
   | { name: 'catalog'; tab?: string };
 
+/**
+ * #/                         NFL, partidos
+ * #/nfl/clasificacion        NFL, clasificación y playoffs
+ * #/futbol                   Fútbol, todas las competiciones
+ * #/futbol/esp.1             Fútbol, solo LaLiga
+ * #/futbol/clasificacion/esp.1
+ * #/partido/<id>   #/catalogo/<pestaña>
+ */
 export function parseHash(hash: string): Route {
-  const path = hash.replace(/^#\/?/, '');
-  const [head, arg] = path.split('/');
-  if (head === 'partido' && arg) return { name: 'match', id: decodeURIComponent(arg) };
-  if (head === 'catalogo') return { name: 'catalog', tab: arg };
-  if (head === 'futbol') return { name: 'home', sport: 'futbol' };
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [head, a, b] = parts;
+  if (head === 'partido' && a) return { name: 'match', id: a };
+  if (head === 'catalogo') return { name: 'catalog', tab: a };
+  if (head === 'futbol') {
+    if (a === 'clasificacion') return { name: 'standings', sport: 'futbol', comp: compById(b)?.sport === 'futbol' ? b : 'esp.1' };
+    return { name: 'home', sport: 'futbol', comp: compById(a)?.sport === 'futbol' ? a : undefined };
+  }
+  if (head === 'nfl' && a === 'clasificacion') return { name: 'standings', sport: 'nfl', comp: 'nfl' };
   return { name: 'home', sport: 'nfl' };
 }
 
 export function hrefFor(route: Route): string {
-  if (route.name === 'match') return `#/partido/${encodeURIComponent(route.id)}`;
-  if (route.name === 'catalog') return route.tab ? `#/catalogo/${route.tab}` : '#/catalogo';
-  return route.sport === 'futbol' ? '#/futbol' : '#/';
+  switch (route.name) {
+    case 'match':
+      return `#/partido/${encodeURIComponent(route.id)}`;
+    case 'catalog':
+      return route.tab ? `#/catalogo/${route.tab}` : '#/catalogo';
+    case 'standings':
+      return route.sport === 'nfl' ? '#/nfl/clasificacion' : `#/futbol/clasificacion/${route.comp ?? 'esp.1'}`;
+    default:
+      return route.sport === 'futbol' ? (route.comp ? `#/futbol/${route.comp}` : '#/futbol') : '#/';
+  }
 }
 
 export function useRoute(): Route {

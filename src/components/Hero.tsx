@@ -1,5 +1,7 @@
 import { useRef, type PointerEvent } from 'react';
 import { matchVars, teamLook } from '../lib/teamLook';
+import { hasFav } from '../lib/agenda';
+import { useStore } from '../lib/store';
 import { fmtLong, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
 import { BallStage } from './ball/BallStage';
@@ -8,6 +10,7 @@ import { IconEmbed, IconExternal, IconPlay, IconSignal } from './icons';
 
 export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; sport: Sport; reduced: boolean; onOpen: (m: Match) => void }) {
   const heroRef = useRef<HTMLElement>(null);
+  const { favTeams } = useStore();
   const vars = match ? matchVars(match.sport, match.home, match.away) : {};
   const summary = match ? sourceSummary(match) : null;
   const until = match && match.status === 'scheduled' ? countdown(match.start) : null;
@@ -31,6 +34,7 @@ export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; s
                 <StatusBadge match={match} />
                 <span id="destacado-titulo">{match.competition}</span>
                 {match.venue && <span className="venue">{match.venue}</span>}
+                {hasFav(match, favTeams) && <span className="badge fav-badge">Equipo que sigues</span>}
                 <DemoBadge show={match.demo} />
               </div>
               <div className="board-panel" onPointerMove={spot}>

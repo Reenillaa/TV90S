@@ -8,20 +8,22 @@ import { IconStar } from './icons';
 
 interface Props {
   sport: Sport;
+  comp?: string;
   matches: Match[];
   favorites: string[];
   onToggleFavorite: (id: string) => void;
   onOpen: (m: Match, el: HTMLElement | null) => void;
 }
 
-export function Agenda({ sport, matches, favorites, onToggleFavorite, onOpen }: Props) {
+export function Agenda({ sport, comp, matches, favorites, onToggleFavorite, onOpen }: Props) {
   const [onlyFav, setOnlyFav] = useState(false);
   const source = onlyFav ? matches.filter((m) => favorites.includes(m.id)) : matches;
-  const { live, today, upcoming } = sections(source, sport);
+  const { live, today, upcoming, results } = sections(source, sport, { comp });
   const groups: [string, string, Match[], string][] = [
     ['live', 'En directo', live, 'Ahora mismo no hay nada en directo.'],
     ['today', 'Hoy', today, 'No quedan partidos hoy.'],
-    ['upcoming', 'Próximos', upcoming, 'No hay próximos partidos en el catálogo.'],
+    ['upcoming', 'Próximamente', upcoming, 'No hay partidos en los próximos días.'],
+    ['results', 'Resultados', results, 'No hay resultados recientes.'],
   ];
   return (
     <section className="section" aria-labelledby="agenda-titulo">
@@ -53,7 +55,7 @@ export function Agenda({ sport, matches, favorites, onToggleFavorite, onOpen }: 
                       <button type="button" className="agenda-open" data-focus-key={`agenda-${m.id}`} data-vt-key={`agenda-${m.id}`} onClick={(e) => onOpen(m, e.currentTarget)}>
                         <span className="agenda-time num">
                           {fmtTime(m.start)}
-                          <small>{key === 'upcoming' ? fmtDay(m.start) : 'Madrid'}</small>
+                          <small>{key === 'live' || key === 'today' ? 'Madrid' : fmtDay(m.start)}</small>
                         </span>
                         <span className="agenda-logos" aria-hidden="true">
                           <TeamLogo team={m.home} sport={m.sport} size={34} />
