@@ -8,6 +8,7 @@ import { useStore, type ImportReport } from '../lib/store';
 import { fmtDay, fmtTime, isoToMadridLocal, madridLocalToISO } from '../lib/time';
 import type { Match, MatchStatus, Sport } from '../lib/types';
 import { setLogosEnabled, useLogosEnabled } from '../lib/teamLook';
+import { setYtKey, testKey, useYtKey } from '../lib/live/youtube';
 import { domainOf, isRelative, resolveAppUrl } from '../lib/url';
 
 const TABS = [
@@ -489,6 +490,66 @@ function MyEntries() {
 
 /* ------------------------------------------------------------------ */
 
+function YoutubeKey() {
+  const saved = useYtKey();
+  const [value, setValue] = useState(saved);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="setting yt-setting">
+      <div>
+        <strong id="ajuste-yt">Resúmenes oficiales dentro de la app</strong>
+        <p>
+          Con una clave gratuita de la API de YouTube, cada partido jugado muestra los resúmenes del canal oficial de su competición y se ven aquí, con el reproductor
+          oficial de YouTube. La clave se guarda solo en este navegador.
+        </p>
+        <ol className="yt-steps">
+          <li>
+            Entra en <code>console.cloud.google.com</code>, crea un proyecto y activa «YouTube Data API v3».
+          </li>
+          <li>En «Credenciales», crea una clave de API.</li>
+          <li>
+            Restríngela a «Sitios web» con <code>{location.origin}/*</code> y a la API de YouTube.
+          </li>
+          <li>Pégala aquí y pulsa «Comprobar y guardar».</li>
+        </ol>
+        <form
+          className="yt-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const k = value.trim();
+            if (!k) {
+              setYtKey('');
+              setMsg('Clave quitada.');
+              return;
+            }
+            setBusy(true);
+            setMsg(null);
+            const err = await testKey(k);
+            setBusy(false);
+            if (err) setMsg(err);
+            else {
+              setYtKey(k);
+              setMsg('Clave guardada. Los resúmenes aparecerán en las fichas de los partidos jugados.');
+            }
+          }}
+        >
+          <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Clave de API de YouTube" autoComplete="off" spellCheck={false} aria-labelledby="ajuste-yt" data-testid="yt-key" />
+          <button type="submit" className="small-btn primary" disabled={busy}>
+            {busy ? 'Comprobando…' : value.trim() ? 'Comprobar y guardar' : 'Quitar clave'}
+          </button>
+        </form>
+        {msg && (
+          <p className="note" role="status" data-testid="yt-msg">
+            {msg}
+          </p>
+        )}
+        {saved && !msg && <p className="note">Hay una clave guardada en este navegador.</p>}
+      </div>
+    </div>
+  );
+}
+
 function Settings() {
   const logos = useLogosEnabled();
   const { data, setLiveMode } = useStore();
@@ -506,6 +567,7 @@ function Settings() {
         </div>
         <button type="button" role="switch" className="switch" aria-checked={liveOn} aria-labelledby="ajuste-datos" onClick={() => setLiveMode(!liveOn)} data-testid="live-switch" />
       </div>
+      <YoutubeKey />
       <div className="setting">
         <div>
           <strong id="ajuste-escudos">Escudos oficiales</strong>

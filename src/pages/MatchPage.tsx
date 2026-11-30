@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { countdown, RollNumber, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
 import { matchVars, teamLook } from '../lib/teamLook';
 import { favKey } from '../lib/agenda';
-import { IconBack, IconClose, IconPlus, IconStar } from '../components/icons';
+import { IconBack, IconClose, IconPlay, IconPlus, IconStar } from '../components/icons';
 import { Player } from '../components/Player';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
 import { entrySig, expandEntry } from '../lib/catalog';
+import { useHighlights } from '../lib/live/youtube';
+import { hrefFor } from '../lib/router';
 import { useStore } from '../lib/store';
-import { fmtLong } from '../lib/time';
+import { fmtDay, fmtLong } from '../lib/time';
 import type { Match, PlaybackState, Source, SourceKind } from '../lib/types';
-import { domainOf, isRelative } from '../lib/url';
+import { domainOf, isRelative, toEmbedUrl } from '../lib/url';
 
 /** Deduce el tipo de fuente y un nombre legible a partir del enlace. */
 function detectLink(url: string): { kind: SourceKind; provider: string } {
@@ -38,8 +40,22 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
   const [draft, setDraft] = useState<SourceDraft>(emptySource);
   const [formMsg, setFormMsg] = useState<string | null>(null);
 
-  const defaultSource = useMemo(() => match?.sources.find((s) => s.kind !== 'external') ?? match?.sources[0], [match]);
-  const source = match?.sources.find((s) => s.id === selectedSource) ?? defaultSource ?? null;
+  // Resúmenes oficiales de YouTube (con clave propia): se ven dentro de la app.
+  const hl = useHighlights(match);
+  const hlSources: Source[] = useMemo(
+    () =>
+      hl.videos.map((v) => ({
+        id: `yt-${v.id}`,
+        kind: 'embed',
+        provider: `Resumen oficial (@${hl.handle})`,
+        url: toEmbedUrl(`https://www.youtube.com/watch?v=${v.id}`),
+        origin: 'Canal oficial (YouTube)',
+      })),
+    [hl.videos, hl.handle],
+  );
+  const allSources = useMemo(() => [...hlSources, ...(match?.sources ?? [])], [hlSources, match]);
+  const defaultSource = useMemo(() => hlSources[0] ?? match?.sources.find((s) => s.kind !== 'external') ?? match?.sources[0], [match, hlSources]);
+  const source = allSources.find((s) => s.id === selectedSource) ?? defaultSource ?? null;
 
   useEffect(() => {
     document.title = match ? `${match.home.short}–${match.away.short} | Tele90` : 'Partido no encontrado | Tele90';
@@ -68,8 +84,8 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
   const state = (id: string): PlaybackState | undefined => playback[id];
   const errored = (id: string) => playback[id]?.kind === 'error';
   // Siguiente fuente en el orden de la lista (dando la vuelta), saltando las que ya fallaron.
-  const at = match.sources.findIndex((s) => s.id === source?.id);
-  const rotated = [...match.sources.slice(at + 1), ...match.sources.slice(0, Math.max(0, at))];
+  const at = allSources.findIndex((s) => s.id === source?.id);
+  const rotated = [...allSources.slice(at + 1), ...allSources.slice(0, Math.max(0, at))];
   const candidates = rotated.filter((s) => !errored(s.id));
   const nextSource = candidates.find((s) => s.kind !== 'external') ?? candidates[0];
   const fav = favorites.includes(match.id);
@@ -243,6 +259,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
       </dl>
 
       <div className="watch">
+        <div className="watch-main">
         <Player
           source={source}
           state={source ? state(source.id) : undefined}
@@ -256,6 +273,55 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
             setAttempt((a) => a + 1);
           }}
         />
+
+        {hl.status !== 'off' && (
+          <section className="highlights" aria-labelledby="resumenes-titulo" data-testid="highlights">
+            <h2 id="resumenes-titulo">
+              Resúmenes oficiales
+              <span>{hl.handle ? `Canal @${hl.handle} en YouTube` : ''}</span>
+            </h2>
+            {hl.status === 'nokey' ? (
+              <p className="hl-empty">
+                Para verlos aquí, añade tu clave gratuita de YouTube en{' '}
+                <a href={hrefFor({ name: 'catalog', tab: 'ajustes' })}>Catálogo → Ajustes</a>. Mientras tanto, «Resumen en YouTube» abre la búsqueda en el canal oficial.
+              </p>
+            ) : hl.status === 'loading' ? (
+              <div className="hl-strip" aria-busy="true">
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className="hl-card skeleton" />
+                ))}
+              </div>
+            ) : hl.status === 'error' ? (
+              <p className="hl-empty">No se pudieron buscar los resúmenes ({hl.error}). Revisa la clave en Ajustes.</p>
+            ) : hl.videos.length === 0 ? (
+              <p className="hl-empty">El canal @{hl.handle} aún no ha publicado un resumen de este partido. Suele tardar unas horas.</p>
+            ) : (
+              <div className="hl-strip">
+                {hl.videos.map((v, i) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className="hl-card"
+                    aria-pressed={source?.id === `yt-${v.id}`}
+                    onClick={() => select(`yt-${v.id}`)}
+                    style={{ ['--i' as string]: i }}
+                  >
+                    <span className="hl-thumb">
+                      <img src={v.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                      <span className="hl-play" aria-hidden="true">
+                        <IconPlay />
+                      </span>
+                    </span>
+                    <span className="hl-title">{v.title}</span>
+                    <span className="hl-meta num">{fmtDay(v.published)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        </div>
 
         <aside className="sources" aria-labelledby="fuentes-titulo">
           <h2 id="fuentes-titulo">

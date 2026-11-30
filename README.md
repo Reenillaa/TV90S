@@ -89,6 +89,7 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 - **Fuentes de cada partido:**
   - Proveedores oficiales sugeridos en España (los derechos cambian por temporada; si no hay ninguno claro, no se inventa).
   - Si el partido ya se ha jugado: el **resumen en el canal oficial de YouTube** de la competición (@NFL, @LaLiga, @premierleague, @seriea, @Bundesliga, @Ligue1, @UEFA, @RFEF) y la ficha con jugadas y estadísticas de ESPN.
+- **Resúmenes dentro de la app:** con una clave gratuita de la API de datos de YouTube (*Catálogo → Ajustes*, se guarda solo en el navegador), cada partido jugado busca en el canal oficial de su competición los vídeos que permiten incrustarse y que nombran a alguno de los dos equipos. Se ven bajo el reproductor y se reproducen con el reproductor oficial de YouTube. Cada búsqueda gasta 100 unidades de cuota (el límite gratuito diario es 10.000) y se guarda: 7 días si hay vídeos y 2 horas si aún no se ha publicado nada. Sin clave, sigue el enlace a la búsqueda en el canal.
 - **Mapa:** pestaña *Mapa* en NFL y en cada competición de fútbol. Las siluetas de Natural Earth (`us-atlas`, `world-atlas`) se dibujan como puntos LED; cada escudo está sobre su ciudad (tabla propia en `src/data/geo.ts`, precisión de ciudad). Los equipos de la misma ciudad se separan y una línea los une a su punto. Al tocar un escudo se abre su ficha (posición, probabilidades, seguir). Se puede filtrar por división o por zona. El mapa y sus geometrías se cargan solo al abrirlo.
 - **Clasificación de fútbol, más visual:**
   - Tarjetas de *Carrera por el título* y *Lucha por la permanencia* (en UEFA, *Directos a octavos* y *En el alambre*).
@@ -148,7 +149,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 59 de 59 (también 3 veces seguidas: 177 de 177) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 63 de 63 (también 3 veces seguidas: 177 de 177 antes de esta tanda) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.

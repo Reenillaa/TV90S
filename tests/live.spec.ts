@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { blockEspn, mockEspn } from './espn';
 
 // Datos reales de ESPN grabados el 30-11-2026 (semana 13 de la NFL, jornada 14 de LaLiga).
@@ -106,6 +107,53 @@ test.describe('datos en tiempo real', () => {
     await list.locator('.source-btn', { hasText: 'YouTube' }).click();
     const link = page.getByTestId('external-panel').getByRole('link', { name: 'Abrir proveedor' });
     await expect(link).toHaveAttribute('href', /^https:\/\/www\.youtube\.com\/@NFL\/search\?query=/);
+  });
+});
+
+test.describe('resúmenes oficiales en la app', () => {
+  test.beforeEach(async ({ context }) => {
+    await mockEspn(context);
+    const png = readFileSync('public/icons/icon-192.png');
+    // API de datos de YouTube simulada: canal oficial y una búsqueda con un vídeo que no es del partido.
+    await context.route('https://www.googleapis.com/youtube/v3/**', (route) => {
+      const u = new URL(route.request().url());
+      if (u.pathname.endsWith('/channels')) return route.fulfill({ json: { items: [{ id: 'UCnflcanaloficial' }] }, headers: { 'access-control-allow-origin': '*' } });
+      expect(u.searchParams.get('channelId')).toBe('UCnflcanaloficial');
+      expect(u.searchParams.get('videoEmbeddable')).toBe('true');
+      return route.fulfill({
+        headers: { 'access-control-allow-origin': '*' },
+        json: {
+          items: [
+            { id: { videoId: 'abcDEF12345' }, snippet: { title: 'Raiders vs. Browns Game Highlights | NFL 2026 Season Week 12', publishedAt: '2026-11-30T06:00:00Z', channelTitle: 'NFL', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/abcDEF12345/mqdefault.jpg' } } } },
+            { id: { videoId: 'zzzOTHER999' }, snippet: { title: 'Top 10 plays of the week', publishedAt: '2026-11-30T07:00:00Z', channelTitle: 'NFL', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/zzzOTHER999/mqdefault.jpg' } } } },
+          ],
+        },
+      });
+    });
+    await context.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+    await context.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Reproductor</title><p>Reproductor oficial</p>' }));
+  });
+
+  test('sin clave se explica cómo verlos aquí', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('hero-cta').click();
+    await expect(page.getByTestId('highlights')).toContainText('añade tu clave gratuita de YouTube');
+  });
+
+  test('con clave, el resumen del canal oficial se reproduce dentro de la app', async ({ page }) => {
+    await page.goto('/#/catalogo/ajustes');
+    await page.getByTestId('yt-key').fill('clave-de-prueba');
+    await page.getByRole('button', { name: 'Comprobar y guardar' }).click();
+    await expect(page.getByTestId('yt-msg')).toContainText('Clave guardada');
+    await page.goto('/');
+    await page.getByTestId('hero-cta').click();
+    const strip = page.getByTestId('highlights');
+    await expect(strip.locator('.hl-card')).toHaveCount(1);
+    await expect(strip).toContainText('Raiders vs. Browns Game Highlights');
+    await expect(strip).not.toContainText('Top 10 plays');
+    const frame = page.getByTestId('player-frame').locator('iframe');
+    await expect(frame).toHaveAttribute('src', /^https:\/\/www\.youtube-nocookie\.com\/embed\/abcDEF12345\?/);
+    await expect(page.locator('.player-chin')).toContainText('Resumen oficial (@NFL)');
   });
 });
 
