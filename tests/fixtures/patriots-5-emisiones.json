@@ -1,0 +1,16 @@
+{
+  "schema": "tele90.catalog",
+  "version": 1,
+  "entries": [
+    { "sport": "nfl", "competition": "NFL Semana 15", "home": "New England Patriots", "away": "New York Jets", "start": "2026-12-14T18:00:00Z",
+      "source": { "kind": "video", "provider": "Emisión A (WebM)", "url": "demo/senal-de-prueba.webm", "lang": "es" } },
+    { "sport": "nfl", "competition": "NFL", "home": "NE Patriots", "away": "NY Jets", "start": "2026-12-14T18:00:00Z",
+      "source": { "kind": "video", "provider": "Emisión B (MP4)", "url": "demo/senal-de-prueba.mp4", "lang": "en" } },
+    { "sport": "nfl", "competition": "NFL", "home": "Patriots", "away": "Jets", "start": "2026-12-14T18:05:00Z",
+      "source": { "kind": "video", "provider": "Emisión C (HLS)", "url": "demo/hls/senal.m3u8", "lang": "en" } },
+    { "sport": "nfl", "competition": "NFL", "home": "New England", "away": "NYJ", "start": "2026-12-14T17:55:00Z",
+      "source": { "kind": "embed", "provider": "Emisión D (embed)", "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "lang": "en" } },
+    { "sport": "nfl", "competition": "NFL", "home": "NE", "away": "New York Jets", "start": "2026-12-14T18:00:00+00:00",
+      "source": { "kind": "external", "provider": "Emisión E (externa)", "url": "https://www.nfl.com/plus/?utm_source=x", "lang": "en" } }
+  ]
+}

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 344" role="img" aria-label="Balón de fútbol americano">
+<defs>
+  <radialGradient id="body" cx="38%" cy="30%" r="80%">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.2"/>
+    <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+    <stop offset="1" stop-color="#111111" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0.55" stop-color="#FFB000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#FFB000" stop-opacity="0.9"/>
+  </linearGradient>
+  <pattern id="grain" width="7" height="7" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="1" fill="#FFFFFF" fill-opacity="0.06"/>
+    <circle cx="5.5" cy="5" r="0.8" fill="#FFFFFF" fill-opacity="0.04"/>
+  </pattern>
+  <clipPath id="clip"><path id="shape" d="M30 172 C 70 80, 330 80, 370 172 C 330 264, 70 264, 30 172 Z"/></clipPath>
+</defs>
+<ellipse cx="200" cy="318" rx="120" ry="14" fill="#FFB000" fill-opacity="0.16"/>
+<g transform="rotate(-24 200 172)">
+  <path d="M30 172 C 70 80, 330 80, 370 172 C 330 264, 70 264, 30 172 Z" fill="#111111"/>
+  <g clip-path="url(#clip)">
+    <rect x="0" y="0" width="400" height="344" fill="url(#grain)"/>
+    <rect x="0" y="0" width="400" height="344" fill="url(#body)"/>
+    <path d="M48 160 Q200 88 352 160" fill="none" stroke="#111111" stroke-width="5" stroke-opacity="0.9"/>
+    <path d="M48 160 Q200 88 352 160" fill="none" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.18" transform="translate(0 3)"/>
+    <path d="M48 186 Q200 262 352 186" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-opacity="0.12"/>
+    <path d="M40 172 Q200 150 360 172" fill="none" stroke="#FFFFFF" stroke-width="1" stroke-opacity="0.07"/>
+  </g>
+  <path d="M30 172 C 70 80, 330 80, 370 172 C 330 264, 70 264, 30 172 Z" fill="none" stroke="url(#rim)" stroke-width="5"/>
+  <g stroke="#FFFFFF" stroke-linecap="round" fill="none">
+    <path d="M138 125.99 Q200 102 262 125.99" stroke-width="7"/>
+    <g stroke-width="6"><path d="M144.5 113.54 L147.5 135.54" /><path d="M159.9 111.32 L162.9 133.32" /><path d="M175.3 109.84 L178.3 131.84" /><path d="M190.7 109.09 L193.7 131.09" /><path d="M206.1 109.09 L209.1 131.09" /><path d="M221.5 109.82 L224.5 131.82" /><path d="M236.9 111.3 L239.9 133.3" /><path d="M252.3 113.51 L255.3 135.51" /></g>
+  </g>
+  <ellipse cx="150" cy="130" rx="70" ry="18" fill="#FFFFFF" fill-opacity="0.07" transform="rotate(-8 150 130)"/>
+</g>
+</svg>

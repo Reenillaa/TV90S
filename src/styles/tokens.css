@@ -1,0 +1,33 @@
+/* Tele90: tres colores base. Todo lo demás deriva de ellos con opacidad o mezcla. */
+:root {
+  --carbon: #111111;
+  --white: #ffffff;
+  --amber: #ffb000;
+
+  /* Derivados (no son colores nuevos: son los tres de arriba con alfa o mezcla) */
+  --ink: var(--white);
+  --ink-2: rgb(255 255 255 / 0.74);
+  --ink-3: rgb(255 255 255 / 0.52);
+  --ink-4: rgb(255 255 255 / 0.3);
+  --line: rgb(255 255 255 / 0.12);
+  --line-strong: rgb(255 255 255 / 0.24);
+  --surface-1: color-mix(in srgb, var(--white) 4%, var(--carbon));
+  --surface-2: color-mix(in srgb, var(--white) 8%, var(--carbon));
+  --surface-3: color-mix(in srgb, var(--white) 13%, var(--carbon));
+  --shade: color-mix(in srgb, #000 45%, var(--carbon));
+  --amber-soft: rgb(255 176 0 / 0.16);
+  --amber-glow: rgb(255 176 0 / 0.38);
+
+  --font-display: 'Big Shoulders Display', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --font-ui: 'Instrument Sans Variable', 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --radius-s: 8px;
+  --radius-m: 14px;
+  --radius-l: 26px;
+  --gutter: clamp(16px, 4vw, 40px);
+  --header-h: 58px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-swing: cubic-bezier(0.65, 0, 0.35, 1);
+
+  color-scheme: dark;
+}

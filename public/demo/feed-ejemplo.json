@@ -1,0 +1,36 @@
+{
+  "schema": "tele90.catalog",
+  "version": 1,
+  "exportedAt": "2026-11-30T09:00:00Z",
+  "entries": [
+    {
+      "sport": "nfl",
+      "competition": "NFL Semana 14",
+      "home": "New England Patriots",
+      "away": "Miami Dolphins",
+      "start": "2026-12-07T18:00:00Z",
+      "originId": "feed-ejemplo:nfl-2026-w14-ne-mia",
+      "sources": [
+        { "kind": "video", "provider": "Tele90 Señal de prueba", "url": "demo/senal-de-prueba.webm", "lang": "es", "format": "webm" },
+        { "kind": "external", "provider": "NFL+", "url": "https://www.nfl.com/plus/", "lang": "en" },
+        { "kind": "embed", "provider": "YouTube (Blender, CC BY)", "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "lang": "en" }
+      ]
+    },
+    {
+      "sport": "nfl",
+      "competition": "NFL",
+      "home": "NE Patriots",
+      "away": "Dolphins",
+      "start": "2026-12-07T18:00:00Z",
+      "sources": [{ "kind": "external", "provider": "DAZN NFL Game Pass", "url": "https://www.dazn.com/es-ES/home", "lang": "en" }]
+    },
+    {
+      "sport": "futbol",
+      "competition": "LaLiga",
+      "home": "Atleti",
+      "away": "Sevilla",
+      "start": "2026-12-06T20:00:00Z",
+      "sources": [{ "kind": "external", "provider": "Movistar Plus+", "url": "https://www.movistarplus.es/", "lang": "es" }]
+    }
+  ]
+}

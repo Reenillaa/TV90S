@@ -1,0 +1,256 @@
+import { useEffect, useRef } from 'react';
+import type { PlaybackState, Source } from '../lib/types';
+import { domainOf, isYouTubeEmbed, resolveAppUrl } from '../lib/url';
+import { StateLine } from './bits';
+import { IconAlert, IconExternal, IconOffline, IconRetry, IconRight } from './icons';
+
+interface Props {
+  source: Source | null;
+  state: PlaybackState | undefined;
+  online: boolean;
+  attempt: number;
+  hasAlternative: boolean;
+  onState: (s: PlaybackState) => void;
+  onTryNext: () => void;
+  onRetry: () => void;
+}
+
+/** Clasifica un fallo de vídeo. Una respuesta 200 no confirma que haya vídeo reproducible. */
+async function classify(url: string, code?: number): Promise<PlaybackState> {
+  if (!navigator.onLine) return { kind: 'error', cause: 'network', detail: 'Sin conexión a internet.' };
+  if (code === 3) return { kind: 'error', cause: 'compat', detail: 'El navegador no puede decodificar este vídeo.' };
+  try {
+    const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-1' }, mode: 'cors', credentials: 'omit', cache: 'no-store' });
+    res.body?.cancel().catch(() => undefined);
+    const type = res.headers.get('content-type') ?? '';
+    if (res.status === 401 || res.status === 403) return { kind: 'error', cause: 'access', detail: `El proveedor deniega el acceso (HTTP ${res.status}). Puede requerir suscripción o estar limitado por región.` };
+    if (res.status === 451) return { kind: 'error', cause: 'access', detail: 'Contenido no disponible en tu región (HTTP 451).' };
+    if (res.status === 404 || res.status === 410) return { kind: 'error', cause: 'network', detail: `El servidor no encuentra el vídeo (HTTP ${res.status}).` };
+    if (res.status >= 500) return { kind: 'error', cause: 'network', detail: `El servidor del proveedor falló (HTTP ${res.status}).` };
+    if (res.ok && /text\/html/i.test(type)) return { kind: 'error', cause: 'compat', detail: 'La dirección devuelve una página web, no un vídeo. Prueba a añadirla como página externa.' };
+    if (res.ok) {
+      if (code === 2) return { kind: 'error', cause: 'network', detail: 'La descarga del vídeo se interrumpió.' };
+      return { kind: 'error', cause: 'compat', detail: 'El servidor responde, pero este navegador no puede reproducir el formato.' };
+    }
+  } catch {
+    if (code === 2) return { kind: 'error', cause: 'network', detail: 'La descarga del vídeo se interrumpió.' };
+  }
+  return { kind: 'error', cause: 'unknown' };
+}
+
+function VideoSource({ source, attempt, onState }: { source: Source; attempt: number; onState: (s: PlaybackState) => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const cb = useRef(onState);
+  cb.current = onState;
+
+  useEffect(() => {
+    const video = ref.current!;
+    const url = resolveAppUrl(source.url);
+    let alive = true;
+    let failed = false;
+    let hls: { destroy(): void } | null = null;
+    const set = (s: PlaybackState) => alive && cb.current(s);
+    const fail = async (code?: number) => {
+      if (failed) return;
+      failed = true;
+      set(await classify(url, code));
+    };
+    set({ kind: 'loading' });
+
+    const onMeta = () => !failed && set({ kind: 'ready' });
+    let playingSeen = false;
+    const onPlaying = () => {
+      playingSeen = true;
+    };
+    const onTime = () => {
+      if (playingSeen && video.currentTime > 0 && !failed) set({ kind: 'playing' });
+    };
+    const onError = () => fail(video.error?.code);
+    video.addEventListener('loadedmetadata', onMeta);
+    video.addEventListener('playing', onPlaying);
+    video.addEventListener('timeupdate', onTime);
+    video.addEventListener('error', onError);
+
+    const isHls = source.format === 'hls' || /\.m3u8(\?|$)/i.test(url);
+    if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
+      import('hls.js')
+        .then(({ default: Hls }) => {
+          if (!alive) return;
+          if (!Hls.isSupported()) {
+            failed = true;
+            set({ kind: 'error', cause: 'compat', detail: 'Este navegador no admite HLS.' });
+            return;
+          }
+          const h = new Hls({ enableWorker: true, lowLatencyMode: true });
+          hls = h;
+          let recovered = false;
+          h.on(Hls.Events.ERROR, (_e, data) => {
+            if (!data.fatal) return;
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+              recovered = true;
+              h.recoverMediaError();
+              return;
+            }
+            const code = (data.response as { code?: number } | undefined)?.code;
+            failed = true;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              if (code === 401 || code === 403) set({ kind: 'error', cause: 'access', detail: `El proveedor deniega el acceso (HTTP ${code}). Puede requerir suscripción o estar limitado por región.` });
+              else if (code === 451) set({ kind: 'error', cause: 'access', detail: 'Contenido no disponible en tu región (HTTP 451).' });
+              else set({ kind: 'error', cause: 'network', detail: code ? `La lista HLS respondió HTTP ${code}.` : 'No se pudo descargar la lista HLS (red o CORS).' });
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              set({ kind: 'error', cause: 'compat', detail: 'Este navegador no puede decodificar el vídeo de esta emisión.' });
+            } else set({ kind: 'error', cause: 'unknown' });
+          });
+          h.loadSource(url);
+          h.attachMedia(video);
+        })
+        .catch(() => set({ kind: 'error', cause: 'network', detail: 'No se pudo cargar el reproductor HLS.' }));
+    } else {
+      video.src = url;
+      video.load();
+    }
+
+    return () => {
+      alive = false;
+      video.removeEventListener('loadedmetadata', onMeta);
+      video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('timeupdate', onTime);
+      video.removeEventListener('error', onError);
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [source.url, source.format, attempt]);
+
+  return <video ref={ref} controls playsInline preload="metadata" data-testid="video" aria-label={`Vídeo de ${source.provider}`} />;
+}
+
+function EmbedSource({ source, attempt, onState }: { source: Source; attempt: number; onState: (s: PlaybackState) => void }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  const cb = useRef(onState);
+  cb.current = onState;
+  const yt = isYouTubeEmbed(source.url);
+
+  useEffect(() => {
+    cb.current({ kind: 'loading' });
+    if (!yt) return;
+    // YouTube publica el estado del reproductor por postMessage: así se puede confirmar la reproducción.
+    const onMsg = (e: MessageEvent) => {
+      if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin) || e.source !== ref.current?.contentWindow) return;
+      let data: { event?: string; info?: { playerState?: number } | number } | null = null;
+      try {
+        data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      } catch {
+        return;
+      }
+      const st = typeof data?.info === 'object' ? data.info?.playerState : data?.event === 'onStateChange' ? (data.info as number) : undefined;
+      if (st === 1) cb.current({ kind: 'playing' });
+    };
+    addEventListener('message', onMsg);
+    return () => removeEventListener('message', onMsg);
+  }, [source.url, yt, attempt]);
+
+  return (
+    <iframe
+      ref={ref}
+      key={attempt}
+      src={source.url}
+      title={`Reproductor de ${source.provider}`}
+      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+      allowFullScreen
+      referrerPolicy="strict-origin-when-cross-origin"
+      sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+      loading="lazy"
+      onLoad={() => {
+        cb.current({ kind: 'unverified' });
+        if (yt) ref.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+      }}
+    />
+  );
+}
+
+const ERROR_TITLE = {
+  compat: 'Formato no compatible',
+  access: 'Acceso restringido',
+  network: 'No llega la señal',
+  unknown: 'No se pudo reproducir',
+} as const;
+
+export function Player({ source, state, online, attempt, hasAlternative, onState, onTryNext, onRetry }: Props) {
+  let body;
+  if (!source) {
+    body = (
+      <div className="player-overlay">
+        <div className="inner">
+          <h3>Sin fuentes todavía</h3>
+          <p>Añade una fuente a este partido para verlo desde aquí.</p>
+        </div>
+      </div>
+    );
+  } else if (source.kind === 'external') {
+    const domain = domainOf(source.url);
+    body = (
+      <div className="player-overlay" data-testid="external-panel">
+        <div className="inner">
+          <IconExternal className="icon" />
+          <p>Esta fuente se ve en la web del proveedor. Vas a salir de Tele90 hacia:</p>
+          <span className="domain">{domain}</span>
+          <a className="cta" href={source.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+            <IconExternal />
+            Abrir proveedor
+          </a>
+          <p className="note">Lo que ocurra allí (anuncios, registro, región) depende de {source.provider}.</p>
+        </div>
+      </div>
+    );
+  } else if (!online) {
+    body = (
+      <div className="player-overlay">
+        <div className="inner">
+          <IconOffline className="icon" />
+          <h3>Sin conexión</h3>
+          <p>La agenda funciona sin conexión, pero para reproducir hace falta internet.</p>
+        </div>
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {source.kind === 'video' ? <VideoSource key={source.id} source={source} attempt={attempt} onState={onState} /> : <EmbedSource key={source.id} source={source} attempt={attempt} onState={onState} />}
+        {state?.kind === 'error' && (
+          <div className="player-overlay" role="alert" data-testid="player-error">
+            <div className="inner">
+              <IconAlert className="icon" />
+              <h3>{ERROR_TITLE[state.cause]}</h3>
+              <p>{state.cause === 'unknown' ? 'No se pudo reproducir esta fuente.' : state.detail}</p>
+              <div className="actions">
+                <button type="button" className="cta" onClick={onTryNext} disabled={!hasAlternative}>
+                  <IconRight />
+                  Probar otra fuente
+                </button>
+                <button type="button" className="ghost" onClick={onRetry}>
+                  <IconRetry />
+                  Reintentar
+                </button>
+              </div>
+              {!hasAlternative && <p className="note">No quedan fuentes sin fallos en esta ficha.</p>}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="player-shell">
+      <div className="player-frame" data-testid="player-frame">
+        {body}
+      </div>
+      <div className="player-chin">
+        <span className="provider">{source ? source.provider : 'Sin fuente'}</span>
+        {source && <StateLine state={source.kind === 'external' ? { kind: 'external' } : !online ? { kind: 'offline' } : state} kind={source.kind} />}
+      </div>
+    </div>
+  );
+}

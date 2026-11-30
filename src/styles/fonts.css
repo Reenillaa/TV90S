@@ -1,0 +1,5 @@
+/* Fuentes empaquetadas en el build (funcionan offline y bajo cualquier ruta base). */
+@import '@fontsource/big-shoulders-display/latin-600';
+@import '@fontsource/big-shoulders-display/latin-700';
+@import '@fontsource/big-shoulders-display/latin-800';
+@import '@fontsource-variable/instrument-sans/wght';
