@@ -2,7 +2,8 @@ name: Publicar en GitHub Pages
 
 on:
   push:
-    branches: [main]
+    # main y la rama por defecto actual del repositorio
+    branches: [main, claude/sharp-clarke-y046bi]
   workflow_dispatch:
 
 permissions:
