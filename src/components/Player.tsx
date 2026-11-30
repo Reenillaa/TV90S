@@ -245,7 +245,9 @@ export function Player({ source, state, online, attempt, hasAlternative, onState
   return (
     <div className="player-shell">
       <div className="player-frame" data-testid="player-frame">
-        {body}
+        <div className="crt" key={`${source?.id ?? 'none'}-${attempt}`}>
+          {body}
+        </div>
       </div>
       <div className="player-chin">
         <span className="provider">{source ? source.provider : 'Sin fuente'}</span>

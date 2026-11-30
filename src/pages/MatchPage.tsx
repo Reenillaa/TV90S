@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { countdown, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
+import { countdown, RollNumber, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
 import { matchVars, teamLook } from '../lib/teamLook';
 import { IconBack, IconPlus, IconStar } from '../components/icons';
 import { Player } from '../components/Player';
@@ -123,7 +123,13 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
             </span>
           </span>
           <span className="mid num">
-            {match.score ? `${match.score.home}–${match.score.away}` : 'vs'}
+            {match.score ? (
+              <span className="mid-score">
+                <RollNumber value={match.score.home} delay={260} />–<RollNumber value={match.score.away} delay={380} />
+              </span>
+            ) : (
+              'vs'
+            )}
             {match.status === 'live' && match.clock && <small>{match.clock}</small>}
           </span>
           <span className="side away">

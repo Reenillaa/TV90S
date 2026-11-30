@@ -62,6 +62,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [playback, setPlaybackMap] = useState<Record<string, PlaybackState>>({});
   const demo = useMemo(() => demoEntries(), []);
+  const snapshotSaved = useRef(false);
 
   // Referencias para que las importaciones encadenadas lean siempre el último estado.
   const entriesRef = useRef(entries);
@@ -102,11 +103,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Agenda guardada para usarla sin conexión.
   useEffect(() => {
     if (!ready || !online) return;
-    const t = setTimeout(() => {
+    const save = () => {
       const snap = { savedAt: new Date().toISOString(), matches: built.matches };
       dbSet('snapshot', snap);
       setSnapshot(snap);
-    }, 400);
+    };
+    // La primera copia se guarda al momento; las siguientes, agrupadas.
+    if (!snapshotSaved.current) {
+      snapshotSaved.current = true;
+      save();
+      return;
+    }
+    const t = setTimeout(save, 400);
     return () => clearTimeout(t);
   }, [built, ready, online]);
 

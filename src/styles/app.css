@@ -2087,3 +2087,492 @@ legend {
   background: var(--carbon);
   transform: translateX(22px);
 }
+
+/* ------------------------------------------------------------------ */
+/* Animación y detalle: todo sale de la metáfora del televisor.         */
+/*  - Sintonizar (carga): barrido de canal, filas del marcador, tantos  */
+/*    que ruedan y barra de progreso que se llena.                      */
+/*  - Cambiar de canal (tele activa): encendido CRT, estática, antena.  */
+/*  - Cambiar de fuente: el reproductor se enciende.                    */
+/* ------------------------------------------------------------------ */
+
+:root {
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Cabecera que se compacta al hacer scroll */
+.header {
+  transition:
+    background 0.3s,
+    box-shadow 0.3s,
+    height 0.3s var(--ease-out);
+}
+.header[data-scrolled='true'] {
+  background: rgb(17 17 17 / 0.94);
+  box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.8);
+}
+@media (min-width: 761px) {
+  .header[data-scrolled='true'] {
+    height: 52px;
+  }
+}
+
+/* Barrido de cambio de canal sobre el destacado */
+.channel-sweep {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, transparent 0%, rgb(255 255 255 / 0.16) 46%, rgb(255 255 255 / 0.34) 50%, rgb(255 255 255 / 0.1) 54%, transparent 100%) 0 0 / 100% 30% no-repeat,
+    var(--noise) 0 0 / 180px 180px;
+  mix-blend-mode: screen;
+  animation:
+    sweep-band 0.7s var(--ease-swing) both,
+    sweep-noise 0.7s steps(5) both;
+  opacity: 0;
+}
+@keyframes sweep-band {
+  0% {
+    background-position:
+      0 -40%,
+      0 0;
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    background-position:
+      0 140%,
+      40px 60px;
+    opacity: 0;
+  }
+}
+@keyframes sweep-noise {
+  0% {
+    filter: brightness(1.4);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+/* Marcador: filas que entran con el color de su equipo */
+.board-row {
+  animation: row-in 0.7s var(--ease-out) both;
+  animation-delay: calc(120ms + var(--i, 0) * 140ms);
+}
+@keyframes row-in {
+  from {
+    clip-path: inset(0 100% 0 0 round 18px);
+    filter: brightness(1.8) saturate(1.3);
+  }
+  60% {
+    filter: brightness(1.15);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 18px);
+    filter: none;
+  }
+}
+.board-row::after {
+  animation: glint 1.1s var(--ease-out) both;
+  animation-delay: calc(500ms + var(--i, 0) * 140ms);
+}
+@keyframes glint {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.board-meta,
+.board-foot {
+  animation: meta-in 0.5s var(--ease-out) both;
+}
+.board-meta {
+  animation-delay: 60ms;
+}
+.board-foot {
+  animation-delay: 520ms;
+}
+@keyframes meta-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Remaches del panel y foco de luz que sigue al ratón */
+.board-panel {
+  --mx: 30%;
+  --my: 0%;
+}
+.board-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(circle at 12px 12px, rgb(255 255 255 / 0.35) 0 2px, transparent 2.6px),
+    radial-gradient(circle at calc(100% - 12px) 12px, rgb(255 255 255 / 0.35) 0 2px, transparent 2.6px),
+    radial-gradient(circle at 12px calc(100% - 12px), rgb(255 255 255 / 0.35) 0 2px, transparent 2.6px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), rgb(255 255 255 / 0.35) 0 2px, transparent 2.6px),
+    radial-gradient(340px circle at var(--mx) var(--my), rgb(255 255 255 / 0.09), transparent 70%);
+  mix-blend-mode: screen;
+}
+
+/* Odómetro del marcador */
+.roll {
+  display: inline-flex;
+}
+.roll-digits {
+  display: inline-flex;
+}
+.roll-col {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+  line-height: 1;
+  vertical-align: bottom;
+}
+.roll-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--digit) * -1em));
+  animation: roll 1.1s cubic-bezier(0.2, 0.9, 0.25, 1.08) both;
+  animation-delay: var(--delay, 0ms);
+}
+.roll-strip > span {
+  display: block;
+  height: 1em;
+  line-height: 1;
+}
+@keyframes roll {
+  from {
+    transform: translateY(0);
+    filter: blur(1.5px);
+  }
+  70% {
+    filter: blur(0);
+  }
+}
+
+/* Progreso: se llena al aparecer y brilla mientras está en directo */
+.progress-fill {
+  transform-origin: left center;
+  animation: fill 1.2s var(--ease-out) both;
+  animation-delay: 0.7s;
+  overflow: hidden;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.progress[data-status='live'] .progress-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
+  width: 40%;
+  animation: shimmer 2.4s ease-in-out 2s infinite;
+  transform: translateX(-120%);
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(320%);
+  }
+}
+
+/* «En directo»: onda de emisión alrededor del punto */
+.badge.live .dot {
+  position: relative;
+}
+.badge.live .dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--carbon);
+  animation: on-air 1.6s ease-out infinite;
+}
+@keyframes on-air {
+  from {
+    transform: scale(0.4);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+/* Teles: antena, LED de canal, encendido CRT y estática */
+.tv-slot {
+  padding-top: 34px;
+}
+.antenna {
+  position: absolute;
+  left: 50%;
+  top: -40px;
+  width: 112px;
+  height: 52px;
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  overflow: visible;
+  z-index: -1;
+}
+.antenna .rod {
+  stroke: var(--ink-3);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.antenna circle {
+  fill: var(--surface-3);
+  stroke: var(--line-strong);
+}
+.antenna .base {
+  fill: var(--surface-3);
+}
+.tv[data-active='true'] .antenna .rod {
+  stroke: var(--ink-2);
+}
+.tv[data-active='true'] .antenna {
+  animation: antenna 0.9s var(--ease-out);
+}
+@keyframes antenna {
+  20% {
+    transform: translateX(-50%) rotate(-7deg);
+  }
+  45% {
+    transform: translateX(-50%) rotate(5deg);
+  }
+  70% {
+    transform: translateX(-50%) rotate(-2deg);
+  }
+}
+
+.tv-chin .channel {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.5);
+  color: var(--ink-4);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.tv[data-active='true'] .tv-chin .channel {
+  color: var(--amber);
+  text-shadow: 0 0 8px var(--amber-glow);
+}
+
+.screen-static {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--noise) 0 0 / 180px 180px;
+  opacity: 0;
+}
+.tv[data-active='true'] .screen-static {
+  animation: static 0.55s steps(6) both;
+}
+@keyframes static {
+  0% {
+    opacity: 0.85;
+    background-position: 0 0;
+  }
+  50% {
+    opacity: 0.5;
+    background-position: 60px 90px;
+  }
+  100% {
+    opacity: 0;
+    background-position: 120px 40px;
+  }
+}
+.tv[data-active='true'] .screen-content,
+.tv[data-active='true'] .screen-tint {
+  animation: crt-on 0.55s var(--ease-out) both;
+}
+@keyframes crt-on {
+  0% {
+    transform: scale(1.04, 0.006);
+    filter: brightness(4);
+    opacity: 0.2;
+  }
+  30% {
+    transform: scale(1, 0.006);
+    filter: brightness(3);
+    opacity: 1;
+  }
+  62% {
+    transform: scale(1, 1.03);
+    filter: brightness(1.5);
+  }
+  100% {
+    transform: none;
+    filter: none;
+  }
+}
+.tv[data-active='true'] .led {
+  animation: led 0.55s steps(2) 2;
+}
+@keyframes led {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+/* Escritorio: la tele activa responde al ratón */
+@media (hover: hover) and (pointer: fine) {
+  .tv[data-active='true'] .tv-shell {
+    transition:
+      transform 0.25s var(--ease-out),
+      box-shadow 0.25s;
+  }
+  .tv[data-active='true']:hover .tv-shell {
+    transform: translateY(-4px);
+    box-shadow:
+      inset 0 2px 0 rgb(255 255 255 / 0.12),
+      inset 0 -6px 14px rgb(0 0 0 / 0.5),
+      0 40px 60px -24px rgb(0 0 0 / 0.95),
+      0 0 60px -20px color-mix(in srgb, var(--amber) 40%, transparent);
+  }
+  .tv[data-active='true']:hover .screen-glass {
+    opacity: 0.85;
+  }
+  .agenda-logos .team-logo + .team-logo {
+    transition: margin 0.25s var(--ease-out);
+  }
+  .agenda-open:hover .agenda-logos .team-logo + .team-logo {
+    margin-left: 4px;
+  }
+}
+
+/* Agenda: la franja de colores se dibuja al entrar en pantalla (si el navegador lo admite) */
+@supports (animation-timeline: view()) {
+  .agenda-item::before {
+    transform-origin: top;
+    animation: stripe auto linear both;
+    animation-timeline: view();
+    animation-range: entry 10% cover 30%;
+  }
+  @keyframes stripe {
+    from {
+      transform: scaleY(0);
+    }
+  }
+}
+
+/* Reproductor: cada fuente «enciende» la pantalla */
+.crt {
+  position: relative;
+  grid-area: 1 / 1;
+  display: grid;
+  border-radius: inherit;
+  animation: crt-on 0.5s var(--ease-out) both;
+}
+.crt > .player-overlay {
+  grid-area: 1 / 1;
+}
+
+/* Ficha: choque de colores, escudos que entran y comprobación dibujada */
+.match-band {
+  animation: band-in 0.9s var(--ease-out) both;
+}
+@keyframes band-in {
+  from {
+    clip-path: polygon(48% 0, 52% 0, 52% 100%, 48% 100%);
+    filter: brightness(2.2);
+  }
+  to {
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+    filter: none;
+  }
+}
+.match-title .side {
+  animation: side-in 0.7s var(--ease-out) 0.15s both;
+}
+.match-title .side.away {
+  animation-name: side-in-r;
+}
+@keyframes side-in {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+@keyframes side-in-r {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+.match-title .team-logo {
+  animation: logo-pop 0.7s cubic-bezier(0.3, 1.5, 0.5, 1) 0.3s both;
+}
+@keyframes logo-pop {
+  from {
+    transform: scale(0.3) rotate(-18deg);
+    opacity: 0;
+  }
+}
+.mid-score {
+  display: inline-flex;
+  align-items: center;
+}
+.state[data-kind='playing'] svg path {
+  stroke-dasharray: 24;
+  animation: draw 0.6s var(--ease-out) both;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+.source-btn .kind-icon {
+  position: relative;
+}
+.source-btn[aria-pressed='true'] .kind-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  border: 2px solid var(--amber);
+  animation: ping 0.9s ease-out both;
+}
+@keyframes ping {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+/* Selector de deporte: el botón elegido «hace clic» */
+.sport-switch a[aria-current='page'] svg {
+  animation: tick 0.45s var(--ease-out);
+}
+@keyframes tick {
+  40% {
+    transform: rotate(-18deg) scale(1.15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agenda-item::before {
+    animation: none !important;
+  }
+}

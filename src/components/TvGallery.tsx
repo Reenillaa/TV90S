@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { fmtDay, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
 import { matchVars } from '../lib/teamLook';
-import { DemoBadge, nick, ProgressBar, scoreText, StatusBadge, TeamLogo } from './bits';
+import { DemoBadge, nick, ProgressBar, RollNumber, StatusBadge, TeamLogo } from './bits';
 import { IconLeft, IconRight } from './icons';
 
 interface Props {
@@ -164,7 +164,6 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
       <div className="tv-track" ref={trackRef} onKeyDown={onKeyDown} data-testid="tv-track">
         {matches.map((m, i) => {
           const isActive = i === active;
-          const score = scoreText(m);
           return (
             <div className="tv-slot" key={m.id}>
               <button
@@ -185,6 +184,13 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
                 }}
               >
                 <div className="tv-3d">
+                  <svg className="antenna" viewBox="0 0 140 64" aria-hidden="true">
+                    <path className="rod rod-l" d="M70 58 L22 6" />
+                    <path className="rod rod-r" d="M70 58 L118 6" />
+                    <circle cx="22" cy="6" r="4.5" />
+                    <circle cx="118" cy="6" r="4.5" />
+                    <path className="base" d="M52 64 Q70 46 88 64 Z" />
+                  </svg>
                   <div className="tv-shell">
                     <div className="tv-screen" data-vt-key={`tv-${m.id}`} style={matchVars(m.sport, m.home, m.away)}>
                       <div className="screen-tint" aria-hidden="true" />
@@ -199,7 +205,15 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
                             <div className="abbr">{m.home.short}</div>
                             <span className="full">{nick(m.home.name, m.sport)}</span>
                           </div>
-                          <div className={`vs num${score ? ' score' : ''}`}>{score ?? 'vs'}</div>
+                          <div className={`vs num${m.score ? ' score' : ''}`}>
+                            {m.score ? (
+                              <>
+                                <RollNumber value={m.score.home} />–<RollNumber value={m.score.away} delay={120} />
+                              </>
+                            ) : (
+                              'vs'
+                            )}
+                          </div>
                           <div className="screen-team">
                             <TeamLogo team={m.away} sport={m.sport} size={40} />
                             <div className="abbr">{m.away.short}</div>
@@ -220,9 +234,11 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
                       </div>
                       <div className="screen-split" aria-hidden="true" />
                       <div className="screen-glass" aria-hidden="true" />
+                      <div className="screen-static" aria-hidden="true" />
                     </div>
                     <div className="tv-chin" aria-hidden="true">
                       <span className="brand">TELE90</span>
+                      <span className="channel num">CH {String(i + 1).padStart(2, '0')}</span>
                       <span className="grill" />
                       <span className="knob" />
                       <span className="knob" />

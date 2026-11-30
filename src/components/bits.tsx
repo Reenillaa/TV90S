@@ -185,3 +185,28 @@ export function StateLine({ state, kind }: { state?: PlaybackState; kind: Source
     </span>
   );
 }
+
+/**
+ * Número de marcador que «rueda» hasta su valor, como un odómetro de estadio.
+ * El lector de pantalla oye el número; la tira de dígitos es decorativa.
+ * Con «reducir movimiento» la animación termina al instante en el valor final.
+ */
+export function RollNumber({ value, delay = 0 }: { value: number; delay?: number }) {
+  const digits = String(value).split('');
+  return (
+    <span className="roll" key={value}>
+      <span className="sr-only">{value}</span>
+      <span className="roll-digits" aria-hidden="true">
+        {digits.map((d, i) => (
+          <span className="roll-col" key={i} style={{ ['--digit' as string]: Number(d), ['--delay' as string]: `${delay + i * 90}ms` }}>
+            <span className="roll-strip">
+              {'0123456789'.split('').map((n) => (
+                <span key={n}>{n}</span>
+              ))}
+            </span>
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}

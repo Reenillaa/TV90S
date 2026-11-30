@@ -1,9 +1,9 @@
-import { useRef } from 'react';
+import { useRef, type PointerEvent } from 'react';
 import { matchVars, teamLook } from '../lib/teamLook';
 import { fmtLong, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
 import { BallStage } from './ball/BallStage';
-import { countdown, DemoBadge, nick, ProgressBar, sourceSummary, StatusBadge, TeamLogo } from './bits';
+import { countdown, DemoBadge, nick, ProgressBar, RollNumber, sourceSummary, StatusBadge, TeamLogo } from './bits';
 import { IconEmbed, IconExternal, IconPlay, IconSignal } from './icons';
 
 export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; sport: Sport; reduced: boolean; onOpen: (m: Match) => void }) {
@@ -11,11 +11,20 @@ export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; s
   const vars = match ? matchVars(match.sport, match.home, match.away) : {};
   const summary = match ? sourceSummary(match) : null;
   const until = match && match.status === 'scheduled' ? countdown(match.start) : null;
+  // Foco de luz sobre el marcador que sigue al puntero (solo ratón; sin re-render).
+  const spot = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
+    e.currentTarget.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
+  };
   return (
     <section className="hero" ref={heroRef} aria-labelledby="destacado-titulo" style={vars} data-has-match={!!match}>
       <div className="hero-beams" aria-hidden="true" />
+      {/* Barrido de «cambio de canal» al sintonizar y al cambiar de deporte */}
+      <div className="channel-sweep" key={sport} aria-hidden="true" />
       <div className="hero-grid">
-        <div className="board">
+        <div className="board" key={match?.id ?? 'vacio'}>
           {match ? (
             <>
               <div className="board-meta">
@@ -24,14 +33,14 @@ export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; s
                 {match.venue && <span className="venue">{match.venue}</span>}
                 <DemoBadge show={match.demo} />
               </div>
-              <div className="board-panel">
-                {(['home', 'away'] as const).map((side) => {
+              <div className="board-panel" onPointerMove={spot}>
+                {(['home', 'away'] as const).map((side, i) => {
                   const team = match[side];
                   const look = teamLook(match.sport, team);
                   const score = match.score?.[side];
                   const leading = match.score && match.status !== 'scheduled' && match.score[side] > match.score[side === 'home' ? 'away' : 'home'];
                   return (
-                    <div className="board-row" key={side} data-side={side} data-leading={leading || undefined} style={{ ['--c1' as string]: look.c1, ['--c2' as string]: look.c2, ['--glow' as string]: look.glow }}>
+                    <div className="board-row" key={side} data-side={side} data-leading={leading || undefined} style={{ ['--c1' as string]: look.c1, ['--c2' as string]: look.c2, ['--glow' as string]: look.glow, ['--i' as string]: i }}>
                       <TeamLogo team={team} sport={match.sport} size={58} />
                       <div className="board-name">
                         {nick(team.name, match.sport)}
@@ -43,9 +52,7 @@ export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; s
                       {match.status === 'scheduled' ? (
                         side === 'home' ? <div className="board-score is-time num">{fmtTime(match.start)}</div> : <div className="board-score is-time" aria-hidden="true" />
                       ) : (
-                        <div className="board-score num" aria-label={`${score ?? 0} puntos`}>
-                          {score ?? '–'}
-                        </div>
+                        <div className="board-score num">{score === undefined ? '–' : <RollNumber value={score} delay={380 + i * 140} />}</div>
                       )}
                     </div>
                   );

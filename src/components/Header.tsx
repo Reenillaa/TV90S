@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { hrefFor } from '../lib/router';
 import { fmtSaved } from '../lib/time';
 import { useStore } from '../lib/store';
@@ -7,12 +8,19 @@ import { IconFootball, IconLibrary, IconOffline, IconSoccer, IconTv } from './ic
 export function Header({ sport, onSport }: { sport: Sport | null; onSport: (s: Sport) => void }) {
   const { pending, doubts, online, offlineSnapshot } = useStore();
   const attention = pending.length + doubts.length;
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 24);
+    on();
+    addEventListener('scroll', on, { passive: true });
+    return () => removeEventListener('scroll', on);
+  }, []);
   return (
     <>
       <a className="skip-link" href="#contenido">
         Saltar al contenido
       </a>
-      <header className="header">
+      <header className="header" data-scrolled={scrolled}>
         <a className="wordmark" href={hrefFor({ name: 'home', sport: sport ?? 'nfl' })} aria-label="Tele90, inicio">
           <IconTv />
           <span>Tele90</span>

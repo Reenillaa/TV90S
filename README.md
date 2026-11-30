@@ -71,6 +71,20 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 
 **`https://ntv.st/matches/raptor`.** Es una página de terceros. No publica una API ni un feed documentados: su web usa un endpoint interno sin documentar, y por eso no hay adaptador. Se añade a mano como «Página externa» en *Añadir partido* o desde la ficha con «Añadir fuente». No se asume que su reproductor admita incrustación.
 
+## Animaciones
+
+Todas salen de la metáfora del televisor y se apagan con «reducir movimiento»:
+
+- **Sintonizar (al cargar):** barrido de cambio de canal sobre el destacado. Después, las filas del marcador entran con el color de su equipo y un destello, los tantos ruedan hasta su valor como un odómetro y la barra de progreso se llena.
+- **Cambiar de canal (la tele activa):** la pantalla se enciende como un CRT (línea que se abre), hay un golpe de estática, la antena se menea, el LED de canal («CH 02») se enciende en ámbar y el piloto parpadea.
+- **Cambiar de deporte:** nuevo barrido de canal, el balón 3D cambia y los colores del fondo se funden de un equipo a otro.
+- **Ficha:** los colores de los dos equipos se abren desde el centro como un «VS», los equipos entran por los lados, los escudos aparecen con rebote y el marcador rueda.
+- **Reproductor:** cada fuente «enciende» la pantalla; al confirmarse la reproducción, el check se dibuja; la fuente elegida emite una onda.
+- **En directo:** onda de emisión alrededor del punto y brillo que recorre la barra de progreso.
+- **Detalles:** remaches en el marcador y un foco de luz que sigue al ratón. Además, la tele activa se eleva al pasar el ratón, los escudos de la agenda se separan al pasar el ratón y la franja de color se dibuja al entrar en pantalla (en navegadores con `animation-timeline`). La cabecera se compacta al hacer scroll.
+
+Solo se anima `transform`, `opacity`, `filter` y `clip-path`.
+
 ## Colores y escudos de los equipos
 
 - La interfaz (botones, foco, estados) mantiene los tres colores base: carbón, blanco y ámbar. Los colores de cada equipo solo aparecen en las zonas de identidad del partido, siempre con un velo oscuro para que el texto blanco se lea.
@@ -106,7 +120,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 37 de 37 (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 37 de 37 (también 3 veces seguidas: 111 de 111) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.

@@ -217,7 +217,23 @@ test.describe('PWA', () => {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-    await page.waitForTimeout(800);
+    // Espera a que la agenda esté guardada en IndexedDB
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            new Promise<boolean>((res) => {
+              const req = indexedDB.open('tele90');
+              req.onsuccess = () => {
+                const get = req.result.transaction('kv').objectStore('kv').get('snapshot');
+                get.onsuccess = () => res(!!get.result);
+                get.onerror = () => res(false);
+              };
+              req.onerror = () => res(false);
+            }),
+        ),
+      )
+      .toBe(true);
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('.offline-bar')).toContainText(/Agenda guardada el \d+ de \w+/);
@@ -235,7 +251,8 @@ test.describe('PWA', () => {
       test.skip(info.project.name !== 'escritorio');
       const failed: string[] = [];
       page.on('response', (r) => {
-        if (r.status() >= 400 && !r.url().includes('senal-perdida')) failed.push(`${r.status()} ${r.url()}`);
+        // Solo recursos propios: escudos y APIs de terceros no dependen de la ruta base.
+        if (r.status() >= 400 && r.url().startsWith(origin) && !r.url().includes('senal-perdida')) failed.push(`${r.status()} ${r.url()}`);
       });
       await page.goto(origin + base);
       await expect(page.getByTestId('hero-cta')).toBeVisible();
