@@ -112,6 +112,17 @@ test.describe('reproducción', () => {
     await expect(page.locator('.player-chin .state')).toContainText('Reproducción confirmada');
   });
 
+  test('la fuente HLS se reproduce y se confirma', async ({ page }) => {
+    await page.goto('/#/partido/demo-nfl-ne-buf');
+    await page.locator('.source-btn', { hasText: 'HLS' }).click();
+    await expect(page.locator('.player-chin .state')).toContainText('Lista para reproducir');
+    await page.getByTestId('video').evaluate((v: HTMLVideoElement) => {
+      v.muted = true;
+      return v.play();
+    });
+    await expect(page.locator('.player-chin .state')).toContainText('Reproducción confirmada');
+  });
+
   test('las páginas externas muestran el dominio y piden un clic explícito', async ({ page }) => {
     await page.goto('/#/partido/demo-nfl-ne-buf');
     await page.locator('.source-btn', { hasText: 'DAZN' }).click();

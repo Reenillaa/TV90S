@@ -1,0 +1,133 @@
+# Tele90
+
+PWA para encontrar un partido de **NFL** o **fútbol** y elegir cómo verlo. Cada partido tiene una sola ficha que reúne todas sus fuentes. Nombre provisional.
+
+- La portada es NFL y Fútbol tiene su propia pestaña.
+- Arriba está el marcador destacado, con un balón 3D (Three.js con carga diferida e imagen estática de respaldo).
+- Debajo, una fila de televisores para elegir partido con flechas, teclado, clic o deslizando, y la agenda «En directo / Hoy / Próximos».
+- La ficha tiene reproductor (vídeo nativo, HLS, embed oficial o página externa), el selector «Fuentes» y «Probar otra fuente».
+- El catálogo personal, los favoritos y las correcciones se guardan en IndexedDB y se exportan e importan en JSON.
+
+| Inicio | Ficha |
+| --- | --- |
+| ![Inicio escritorio](docs/screenshots/inicio-escritorio.jpg) | ![Ficha escritorio](docs/screenshots/ficha-escritorio.jpg) |
+| ![Inicio móvil](docs/screenshots/inicio-movil.jpg) | ![Ficha móvil](docs/screenshots/ficha-movil.jpg) |
+
+## Comandos
+
+```bash
+npm install
+npm run dev              # http://localhost:5173
+npm run build            # build para la raíz (/) en dist/
+npm run build:pages      # build para GitHub Pages bajo /<repo>/ (REPO_NAME, por defecto TV90S)
+npm run build:hostinger  # build para un subdominio + .htaccess + version.json
+npm run zip:hostinger    # lo anterior empaquetado en releases/tele90-hostinger-AAAAMMDD-HHMM.zip
+npm test                 # Playwright (escritorio y móvil, compila los dos destinos)
+npm run screens          # capturas en docs/screenshots (con `vite preview --port 4182` activo)
+npm run assets           # regenera balones SVG e iconos PWA
+```
+
+Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refrescar una ficha funciona en cualquier hosting estático.
+
+## Formato de importación (`tele90.catalog`, versión 1)
+
+```json
+{
+  "schema": "tele90.catalog",
+  "version": 1,
+  "entries": [
+    {
+      "sport": "nfl",
+      "competition": "NFL Semana 15",
+      "home": "New England Patriots",
+      "away": { "name": "New York Jets", "short": "NYJ" },
+      "start": "2026-12-14T18:00:00Z",
+      "status": "scheduled",
+      "score": { "home": 0, "away": 0 },
+      "originId": "proveedor:12345",
+      "sources": [
+        { "kind": "video", "provider": "Mi señal", "url": "https://cdn.ejemplo.org/directo.m3u8", "lang": "es", "format": "hls" },
+        { "kind": "embed", "provider": "YouTube", "url": "https://www.youtube.com/watch?v=…" },
+        { "kind": "external", "provider": "NFL+", "url": "https://www.nfl.com/plus/", "lang": "en" }
+      ]
+    }
+  ],
+  "favorites": [],
+  "corrections": []
+}
+```
+
+- `sport`: `nfl` o `futbol`. `start`: ISO 8601 con zona. La app muestra la hora de Europe/Madrid.
+- `kind`: `video` (MP4, WebM o HLS autorizado), `embed` (URL de incrustación oficial; los enlaces de YouTube y Vimeo se convierten solos) o `external` (se abre en el proveedor tras un clic).
+- Una entrada puede llevar `source` (una emisión) o `sources` (varias). Hay ejemplos en [`public/demo/ejemplo-catalogo.json`](public/demo/ejemplo-catalogo.json) y [`tests/fixtures/patriots-5-emisiones.json`](tests/fixtures/patriots-5-emisiones.json).
+- Seguridad: solo se admiten URLs `https`. Se rechazan `javascript:`, `data:`, `blob:`, `file:` y similares. Todo se trata como texto y nunca se inserta HTML de terceros. Las rutas relativas solo valen para vídeos de la propia app.
+
+**Agrupación.** Las emisiones se unen en una ficha por ID de origen (`originId`). Si no lo hay, se unen por deporte, los dos equipos normalizados (alias como «NE Patriots», «Patriots» o «New England») y una hora de inicio con menos de 3 h de diferencia. Los casos dudosos (mismos equipos con horas lejanas, o nombres parecidos a la misma hora) aparecen en *Catálogo → Duplicados* para unirlos o mantenerlos separados. La decisión se guarda: al unir, la app aprende el alias para próximas importaciones. Las fuentes se deduplican por URL normalizada (sin `utm_*`), así que reimportar el mismo archivo no cambia nada.
+
+**Feeds.** *Catálogo → Feeds* lee feeds JSON con este mismo esquema cuando el servidor permite la lectura desde el navegador (CORS). Las fuentes que apuntan a otro dominio distinto del feed van a «Fuentes pendientes», con su dominio y procedencia, hasta que se aprueban. Si el feed no se puede leer, el alta manual sigue disponible.
+
+**`https://ntv.st/matches/raptor`.** Es una página de terceros. No publica una API ni un feed documentados: su web usa un endpoint interno sin documentar, y por eso no hay adaptador. Se añade a mano como «Página externa» en *Añadir partido* o desde la ficha con «Añadir fuente». No se asume que su reproductor admita incrustación.
+
+## Despliegue
+
+### GitHub Pages (sitio de proyecto)
+
+1. En el repositorio, ve a *Settings → Pages → Source* y elige **GitHub Actions**.
+2. El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) compila con `npm run build:pages` (base `/<nombre del repo>/`) y publica `dist/` en cada push a `main`, o a mano desde *Actions → Publicar en GitHub Pages → Run workflow*.
+3. La app queda en `https://<usuario>.github.io/<repo>/`. El manifest, los iconos, el service worker y las fuentes usan rutas relativas a esa carpeta.
+
+### Hostinger (subdominio, p. ej. `partidos.tudominio.es`)
+
+Es un destino preparado, pero todavía no se ha desplegado nada.
+
+1. En hPanel, ve a *Dominios → Subdominios* y crea `partidos`. Hostinger le asigna su propia carpeta, normalmente `domains/tudominio.es/public_html/partidos` o `domains/partidos.tudominio.es/public_html`. Anota esa ruta y comprueba que **no** es la carpeta raíz del sitio principal (`domains/tudominio.es/public_html`).
+2. Activa SSL para el subdominio (*Seguridad → SSL*). El `.htaccess` incluido fuerza HTTPS.
+3. Ejecuta `npm run zip:hostinger`.
+4. Antes de subir nada, en el *Administrador de archivos*, comprime el contenido actual de la carpeta del subdominio en `tele90-anterior.zip` (si ya había una versión) y descárgalo.
+5. Sube el zip de `releases/` a la carpeta del subdominio y extráelo ahí: el **contenido** de `dist/` (incluido `.htaccess`) debe quedar directamente en esa carpeta.
+6. Verifica:
+   - `https://partidos.tudominio.es/version.json` muestra el commit y la hora del build.
+   - La portada carga y `https://partidos.tudominio.es/manifest.webmanifest` responde.
+   - `https://tudominio.es` y `www` siguen funcionando igual que antes.
+7. **Volver atrás:** borra el contenido de la carpeta del subdominio, sube `tele90-anterior.zip` (o el zip de `releases/` anterior) y extráelo. Comprueba `version.json`.
+
+No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los archivos del sitio principal.
+
+## Qué se probó y qué depende de cada proveedor
+
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 27 de 27 (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+
+- En móvil, el primer partido se ve y se abre desde la primera pantalla.
+- En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.
+- En escritorio, Tab lleva a la galería, ← y → cambian de partido, Enter abre la ficha y «Volver» devuelve el foco y la selección.
+- Sin WebGL y con movimiento reducido: el balón es estático y la agenda y el reproductor funcionan.
+- La fuente rota da «HTTP 404» y «Probar otra fuente» pasa a la siguiente. Con WebM y HLS, la reproducción se confirma con el evento `playing` más el avance de `currentTime`.
+- Las 5 emisiones del fixture forman 1 ficha con 5 fuentes. Al reimportar sale «Sin cambios», y persisten tras recargar.
+- Feed de ejemplo: 4 fuentes pendientes. Se puede aprobar una y unir la duda Patriots–Dolphins, y al reimportar no hay cambios.
+- Se rechaza `javascript:` y el texto con HTML se muestra como texto.
+- Sin conexión se ve la agenda guardada con su fecha, y el reproductor indica que necesita conexión.
+- Manifest, iconos, fuentes y service worker responden sin errores en `/` y en `/TV90S/`, y refrescar una ficha funciona en ambos.
+
+Fuentes de demostración: el clip de prueba propio (`public/demo`, generado con ffmpeg) en WebM, MP4 y HLS, más una URL rota a propósito. Además, *Big Buck Bunny* (Blender Foundation, CC BY) como embed de YouTube y páginas oficiales (NFL+, DAZN, Movistar Plus+) como enlaces externos. Los resultados y estados de la demo son simulados y llevan la marca «Demo».
+
+Lo que depende de cada proveedor:
+
+- **Embeds:** que permitan incrustarse, y sus anuncios, registro o región. YouTube publica el estado por `postMessage` y ahí se confirma la reproducción. Con otros proveedores se muestra «Reproducción sin verificar».
+- **Vídeo directo:** que el servidor permita CORS para HLS en navegadores sin HLS nativo (ahí se carga `hls.js` bajo demanda) y que el códec sea compatible con el navegador. En el Chromium de las pruebas se confirmaron WebM, MP4 (H.264) y HLS de demo. En otros navegadores depende de sus códecs.
+- **Restricciones de región o acceso:** se informan como tales (HTTP 401, 403 o 451) y se ofrece otra fuente o el proveedor oficial. Una web estática no hace de VPN y no se usan proxies de terceros.
+
+## Skills de Claude Code en este proyecto
+
+- `frontend-design` (plugin oficial, `anthropic-plugin-directory`, versión 1.1.1): instalado con `claude plugin install frontend-design --scope local`. Queda activo en `.claude/settings.local.json` (local, no versionado). Se carga como skill al iniciar una nueva sesión o tras `/reload-plugins`.
+- `webapp-testing`: copiada de `anthropics/skills` en `.claude/skills/webapp-testing`. La revisión está anotada en [`SOURCE.md`](.claude/skills/webapp-testing/SOURCE.md).
+
+## Estructura
+
+```
+src/lib        catálogo, agrupación, URLs, horas, IndexedDB, router
+src/components cabecera, destacado, galería de TVs, agenda, reproductor, balón 3D
+src/pages      Home, MatchPage, CatalogPage
+sw/            plantilla del service worker (la precache se genera en el build)
+deploy/        .htaccess para Hostinger
+tests/         Playwright y fixtures
+```

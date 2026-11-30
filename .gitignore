@@ -7,3 +7,4 @@ playwright-report
 *.local
 .claude/settings.local.json
 dist-test-*
+releases

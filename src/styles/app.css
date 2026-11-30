@@ -1077,7 +1077,7 @@ a {
     grid-template-columns: 54px minmax(0, 1fr) auto;
     gap: 10px;
   }
-  .agenda-side .badge:not(.live) {
+  .agenda-side .badge {
     display: none;
   }
 }
@@ -1675,5 +1675,14 @@ legend {
   .ball-stage,
   .ball-stage::after {
     transform: none !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .match-title .name small {
+    display: none;
+  }
+  .match-title .side {
+    gap: 8px;
   }
 }
