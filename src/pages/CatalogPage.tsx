@@ -7,6 +7,7 @@ import { hrefFor } from '../lib/router';
 import { useStore, type ImportReport } from '../lib/store';
 import { fmtDay, fmtTime, isoToMadridLocal, madridLocalToISO } from '../lib/time';
 import type { Match, MatchStatus, Sport } from '../lib/types';
+import { setLogosEnabled, useLogosEnabled } from '../lib/teamLook';
 import { domainOf, isRelative, resolveAppUrl } from '../lib/url';
 
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   ['pendientes', 'Fuentes pendientes'],
   ['duplicados', 'Duplicados'],
   ['mis', 'Mis emisiones'],
+  ['ajustes', 'Ajustes'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -76,6 +78,7 @@ export function CatalogPage({ tab: rawTab }: { tab?: string }) {
       {tab === 'pendientes' && <Pending />}
       {tab === 'duplicados' && <Duplicates />}
       {tab === 'mis' && <MyEntries />}
+      {tab === 'ajustes' && <Settings />}
     </main>
   );
 }
@@ -480,6 +483,27 @@ function MyEntries() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Settings() {
+  const logos = useLogosEnabled();
+  return (
+    <section className="panel">
+      <h2>Ajustes</h2>
+      <div className="setting">
+        <div>
+          <strong id="ajuste-escudos">Escudos oficiales</strong>
+          <p>
+            Los escudos se cargan desde Wikipedia y Wikimedia Commons cuando hay conexión; no se incluyen en la app. Son marcas de sus clubes y ligas. Si los
+            desactivas, o sin conexión, cada equipo se muestra con sus iniciales y sus colores.
+          </p>
+        </div>
+        <button type="button" role="switch" className="switch" aria-checked={logos} aria-labelledby="ajuste-escudos" onClick={() => setLogosEnabled(!logos)} data-testid="logos-switch" />
+      </div>
     </section>
   );
 }

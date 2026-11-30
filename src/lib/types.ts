@@ -6,6 +6,10 @@ export type VideoFormat = 'hls' | 'mp4' | 'webm' | 'auto';
 export interface Team {
   name: string;
   short: string;
+  /** Opcional en importaciones: colores [principal, secundario] en hexadecimal. */
+  colors?: [string, string];
+  /** Opcional en importaciones: URL https del escudo. */
+  logo?: string;
 }
 
 export interface Source {

@@ -1,4 +1,4 @@
-import { KNOWN_TEAMS } from '../data/teams';
+import { KNOWN_TEAMS, type KnownTeam } from '../data/teams';
 import type { Sport, Team } from './types';
 
 const STOP = new Set(['fc', 'cf', 'cd', 'sc', 'afc', 'ssc', 'club', 'de', 'del', 'the', 'football']);
@@ -21,7 +21,7 @@ function stripStop(text: string) {
     .join(' ');
 }
 
-const ALIAS = new Map<string, { key: string; name: string; short: string }>();
+const ALIAS = new Map<string, KnownTeam>();
 for (const sport of ['nfl', 'futbol'] as Sport[]) {
   for (const t of KNOWN_TEAMS.filter((k) => k.sport === sport)) {
     for (const a of [t.name, ...t.aliases]) {
@@ -40,6 +40,12 @@ export function teamKey(sport: Sport, name: string, learned?: Map<string, string
   const known = ALIAS.get(`${sport}|${p}`) ?? ALIAS.get(`${sport}|${stripStop(p)}`);
   const key = known ? known.key : stripStop(p) || p;
   return learned?.get(`${sport}|${key}`) ?? key;
+}
+
+/** Equipo conocido a partir de cualquiera de sus nombres. */
+export function knownTeam(sport: Sport, name: string): KnownTeam | undefined {
+  const p = plain(name);
+  return ALIAS.get(`${sport}|${p}`) ?? ALIAS.get(`${sport}|${stripStop(p)}`);
 }
 
 /** Nombre y abreviatura para mostrar, completando lo que falte con el catálogo de equipos. */

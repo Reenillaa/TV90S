@@ -64,7 +64,13 @@ function parseTeam(v: unknown, sport: Sport): Team | null {
   if (v && typeof v === 'object') {
     const o = v as Partial<Team>;
     const name = text(o.name, 60);
-    return name ? canonicalTeam(sport, { name, short: text(o.short, 4) || undefined }) : null;
+    if (!name) return null;
+    const team = canonicalTeam(sport, { name, short: text(o.short, 4) || undefined });
+    const hex = /^#[0-9a-f]{6}$/i;
+    if (Array.isArray(o.colors) && o.colors.length === 2 && o.colors.every((c) => typeof c === 'string' && hex.test(c))) team.colors = [o.colors[0], o.colors[1]];
+    const logo = o.logo ? checkUrl(o.logo) : null;
+    if (logo?.ok) team.logo = logo.url;
+    return team;
   }
   return null;
 }

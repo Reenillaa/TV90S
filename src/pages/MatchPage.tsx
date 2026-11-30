@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DemoBadge, KIND_LABEL, KindIcon, langName, nick, StateLine, StatusBadge, TeamBadge } from '../components/bits';
+import { countdown, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
+import { matchVars, teamLook } from '../lib/teamLook';
 import { IconBack, IconPlus, IconStar } from '../components/icons';
 import { Player } from '../components/Player';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
@@ -105,7 +106,8 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
         </button>
       </div>
 
-      <header className="match-head">
+      <header className="match-head" style={matchVars(match.sport, match.home, match.away)}>
+        <div className="match-band" aria-hidden="true" />
         <div className="meta">
           <StatusBadge match={match} />
           <span>{match.competition}</span>
@@ -114,7 +116,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
         </div>
         <h1 className="match-title">
           <span className="side">
-            <TeamBadge short={match.home.short} sport={match.sport} />
+            <TeamLogo team={match.home} sport={match.sport} size={84} />
             <span className="name">
               {nick(match.home.name, match.sport)}
               <small>{match.home.name}</small>
@@ -125,17 +127,57 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
             {match.status === 'live' && match.clock && <small>{match.clock}</small>}
           </span>
           <span className="side away">
-            <TeamBadge short={match.away.short} sport={match.sport} />
+            <TeamLogo team={match.away} sport={match.sport} size={84} />
             <span className="name">
               {nick(match.away.name, match.sport)}
               <small>{match.away.name}</small>
             </span>
           </span>
         </h1>
-        <p className="when-line num">
-          <strong>{fmtLong(match.start)} h</strong>, hora de Madrid (Europe/Madrid)
-        </p>
+        <ProgressBar match={match} />
       </header>
+
+      <dl className="facts" data-testid="match-facts">
+        <div>
+          <dt>Inicio</dt>
+          <dd className="num">
+            {fmtLong(match.start)} h<span>Hora de Madrid (Europe/Madrid)</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Estado</dt>
+          <dd>
+            {match.status === 'live' ? `En directo${match.clock ? `, ${match.clock}` : ''}` : match.status === 'final' ? 'Finalizado' : (countdown(match.start) ?? 'Programado')}
+            {match.demo && <span>Resultado y estado simulados (demo)</span>}
+          </dd>
+        </div>
+        <div>
+          <dt>Sede</dt>
+          <dd>
+            {match.venue ?? 'Sin confirmar'}
+            {teamLook(match.sport, match.home).city && <span>{teamLook(match.sport, match.home).city}</span>}
+          </dd>
+        </div>
+        <div>
+          <dt>Fuentes</dt>
+          <dd>
+            {(() => {
+              const { kinds, langText } = sourceSummary(match);
+              const parts = [
+                kinds.video ? `${kinds.video} directo` : null,
+                kinds.embed ? `${kinds.embed} embed` : null,
+                kinds.external ? `${kinds.external} ${kinds.external === 1 ? 'externa' : 'externas'}` : null,
+              ].filter(Boolean);
+              return (
+                <>
+                  {parts.length ? parts.join(', ') : 'Ninguna todavía'}
+                  {langText && <span>{langText}</span>}
+                </>
+              );
+            })()}
+          </dd>
+        </div>
+      </dl>
 
       <div className="watch">
         <Player

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { sections } from '../lib/agenda';
 import { fmtDay, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
-import { DemoBadge, scoreText, StatusBadge } from './bits';
+import { matchVars } from '../lib/teamLook';
+import { DemoBadge, scoreText, StatusBadge, TeamLogo } from './bits';
 import { IconStar } from './icons';
 
 interface Props {
@@ -48,18 +49,23 @@ export function Agenda({ sport, matches, favorites, onToggleFavorite, onOpen }: 
                   const fav = favorites.includes(m.id);
                   const score = scoreText(m);
                   return (
-                    <li className="agenda-item" key={m.id}>
+                    <li className="agenda-item" key={m.id} style={matchVars(m.sport, m.home, m.away)}>
                       <button type="button" className="agenda-open" data-focus-key={`agenda-${m.id}`} data-vt-key={`agenda-${m.id}`} onClick={(e) => onOpen(m, e.currentTarget)}>
                         <span className="agenda-time num">
                           {fmtTime(m.start)}
                           <small>{key === 'upcoming' ? fmtDay(m.start) : 'Madrid'}</small>
+                        </span>
+                        <span className="agenda-logos" aria-hidden="true">
+                          <TeamLogo team={m.home} sport={m.sport} size={34} />
+                          <TeamLogo team={m.away} sport={m.sport} size={34} />
                         </span>
                         <span className="agenda-teams">
                           <strong>
                             {m.home.name} – {m.away.name}
                           </strong>
                           <span>
-                            {m.competition}. {m.sources.length} {m.sources.length === 1 ? 'fuente' : 'fuentes'}
+                            {m.competition}
+                            {m.venue ? `, ${m.venue}` : ''}. {m.sources.length} {m.sources.length === 1 ? 'fuente' : 'fuentes'}
                           </span>
                         </span>
                         <span className="agenda-side">

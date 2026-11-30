@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { fmtDay, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
-import { DemoBadge, nick, scoreText, StatusBadge } from './bits';
+import { matchVars } from '../lib/teamLook';
+import { DemoBadge, nick, ProgressBar, scoreText, StatusBadge, TeamLogo } from './bits';
 import { IconLeft, IconRight } from './icons';
 
 interface Props {
@@ -185,19 +186,22 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
               >
                 <div className="tv-3d">
                   <div className="tv-shell">
-                    <div className="tv-screen" data-vt-key={`tv-${m.id}`}>
+                    <div className="tv-screen" data-vt-key={`tv-${m.id}`} style={matchVars(m.sport, m.home, m.away)}>
+                      <div className="screen-tint" aria-hidden="true" />
                       <div className="screen-content" aria-hidden="true">
                         <div className="screen-top">
                           <span>{m.competition}</span>
                           <StatusBadge match={m} />
                         </div>
                         <div className="screen-teams">
-                          <div>
+                          <div className="screen-team">
+                            <TeamLogo team={m.home} sport={m.sport} size={40} />
                             <div className="abbr">{m.home.short}</div>
                             <span className="full">{nick(m.home.name, m.sport)}</span>
                           </div>
                           <div className={`vs num${score ? ' score' : ''}`}>{score ?? 'vs'}</div>
-                          <div>
+                          <div className="screen-team">
+                            <TeamLogo team={m.away} sport={m.sport} size={40} />
                             <div className="abbr">{m.away.short}</div>
                             <span className="full">{nick(m.away.name, m.sport)}</span>
                           </div>
@@ -212,7 +216,9 @@ export function TvGallery({ sport, matches, selectedId, reduced, onSelect, onOpe
                             {m.sources.length} {m.sources.length === 1 ? 'fuente' : 'fuentes'}
                           </span>
                         </div>
+                        {m.status !== 'scheduled' && <ProgressBar match={m} />}
                       </div>
+                      <div className="screen-split" aria-hidden="true" />
                       <div className="screen-glass" aria-hidden="true" />
                     </div>
                     <div className="tv-chin" aria-hidden="true">

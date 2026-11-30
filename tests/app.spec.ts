@@ -84,8 +84,10 @@ test.describe('galería', () => {
 
   test('la agenda abre la misma ficha', async ({ page }) => {
     await page.goto('/');
-    await page.getByTestId('agenda-today').locator('.agenda-open').first().click();
+    // Chiefs–Ravens empieza 2,5 h después de abrir la demo: está en «Hoy» o en «Próximos» según la hora.
+    await page.locator('.agenda-open', { hasText: 'Kansas City Chiefs' }).click();
     await expect(page.getByTestId('match-page')).toBeVisible();
+    await expect(page).toHaveURL(/#\/partido\/demo-nfl-kc-bal$/);
     await expect(page.locator('.match-title')).toContainText('Chiefs');
   });
 });

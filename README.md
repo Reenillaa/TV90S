@@ -7,11 +7,13 @@ PWA para encontrar un partido de **NFL** o **fútbol** y elegir cómo verlo. Cad
 - Debajo, una fila de televisores para elegir partido con flechas, teclado, clic o deslizando, y la agenda «En directo / Hoy / Próximos».
 - La ficha tiene reproductor (vídeo nativo, HLS, embed oficial o página externa), el selector «Fuentes» y «Probar otra fuente».
 - El catálogo personal, los favoritos y las correcciones se guardan en IndexedDB y se exportan e importan en JSON.
+- Cada partido se viste con los colores de sus dos equipos: degradados en el marcador (con transición animada al cambiar de partido), pantallas de las teles, franja de la ficha y franja de la agenda. Hay escudos oficiales, barra de progreso por cuartos o partes, cuenta atrás y un panel de datos (inicio, estado, sede y ciudad, fuentes por tipo e idiomas).
 
 | Inicio | Ficha |
 | --- | --- |
 | ![Inicio escritorio](docs/screenshots/inicio-escritorio.jpg) | ![Ficha escritorio](docs/screenshots/ficha-escritorio.jpg) |
 | ![Inicio móvil](docs/screenshots/inicio-movil.jpg) | ![Ficha móvil](docs/screenshots/ficha-movil.jpg) |
+| ![Fútbol escritorio](docs/screenshots/futbol-escritorio.jpg) | ![Galería móvil](docs/screenshots/galeria-movil.jpg) |
 
 ## Comandos
 
@@ -57,6 +59,7 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 }
 ```
 
+- `home` y `away` pueden ser texto o un objeto `{ "name", "short", "colors": ["#RRGGBB", "#RRGGBB"], "logo": "https://…" }`. Los colores y el escudo son opcionales: para los equipos conocidos ya vienen de serie, y para el resto se calculan unos colores estables a partir del nombre.
 - `sport`: `nfl` o `futbol`. `start`: ISO 8601 con zona. La app muestra la hora de Europe/Madrid.
 - `kind`: `video` (MP4, WebM o HLS autorizado), `embed` (URL de incrustación oficial; los enlaces de YouTube y Vimeo se convierten solos) o `external` (se abre en el proveedor tras un clic).
 - Una entrada puede llevar `source` (una emisión) o `sources` (varias). Hay ejemplos en [`public/demo/ejemplo-catalogo.json`](public/demo/ejemplo-catalogo.json) y [`tests/fixtures/patriots-5-emisiones.json`](tests/fixtures/patriots-5-emisiones.json).
@@ -67,6 +70,14 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 **Feeds.** *Catálogo → Feeds* lee feeds JSON con este mismo esquema cuando el servidor permite la lectura desde el navegador (CORS). Las fuentes que apuntan a otro dominio distinto del feed van a «Fuentes pendientes», con su dominio y procedencia, hasta que se aprueban. Si el feed no se puede leer, el alta manual sigue disponible.
 
 **`https://ntv.st/matches/raptor`.** Es una página de terceros. No publica una API ni un feed documentados: su web usa un endpoint interno sin documentar, y por eso no hay adaptador. Se añade a mano como «Página externa» en *Añadir partido* o desde la ficha con «Añadir fuente». No se asume que su reproductor admita incrustación.
+
+## Colores y escudos de los equipos
+
+- La interfaz (botones, foco, estados) mantiene los tres colores base: carbón, blanco y ámbar. Los colores de cada equipo solo aparecen en las zonas de identidad del partido, siempre con un velo oscuro para que el texto blanco se lea.
+- Los escudos de los 24 equipos de la demo se cargan **en tiempo de ejecución** desde `upload.wikimedia.org` (las rutas están en [`src/data/teams.ts`](src/data/teams.ts)). Si falta alguno (ahora mismo el del Betis), el navegador lo localiza con una única consulta a la API pública de Wikipedia y lo recuerda 30 días en IndexedDB.
+- Los escudos **no se incluyen en el build ni en el repositorio**. Son marcas de sus clubes y ligas: antes de publicar la app en abierto, conviene revisar si su uso encaja en tu caso.
+- Si un escudo no carga (sin conexión, error o límite del CDN), se reintenta una vez y, si vuelve a fallar, se muestra un monograma con los colores del equipo. Con colores claros, el texto pasa a carbón para mantener el contraste.
+- Se pueden desactivar en *Catálogo → Ajustes → Escudos oficiales*.
 
 ## Despliegue
 
@@ -95,7 +106,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 27 de 27 (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 37 de 37 (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.
@@ -107,6 +118,7 @@ Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7).
 - Se rechaza `javascript:` y el texto con HTML se muestra como texto.
 - Sin conexión se ve la agenda guardada con su fecha, y el reproductor indica que necesita conexión.
 - Manifest, iconos, fuentes y service worker responden sin errores en `/` y en `/TV90S/`, y refrescar una ficha funciona en ambos.
+- Identidad de equipos (con Wikimedia simulado en las pruebas): colores del destacado, URL del escudo, progreso del 3.º cuarto, datos de la ficha y cuenta atrás. También: monogramas al desactivar escudos o si fallan, y colores y escudo propios importados, rechazando un escudo `javascript:`.
 
 Fuentes de demostración: el clip de prueba propio (`public/demo`, generado con ffmpeg) en WebM, MP4 y HLS, más una URL rota a propósito. Además, *Big Buck Bunny* (Blender Foundation, CC BY) como embed de YouTube y páginas oficiales (NFL+, DAZN, Movistar Plus+) como enlaces externos. Los resultados y estados de la demo son simulados y llevan la marca «Demo».
 
