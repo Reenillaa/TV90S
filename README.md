@@ -96,6 +96,7 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
   - Separadores de zona dentro de la tabla.
   - Línea de puntos respecto al líder bajo cada fila.
   - Podio con medallas.
+- **Mis fuentes** (*Catálogo*, primera pestaña): pegas todos tus enlaces de golpe, sueltos o con texto («Patriots vs Bills https://…»), y Tele90 los reparte. Reconoce los equipos en el texto o en la dirección (alias incluidos) y la fecha si aparece. Propone el partido de cada enlace con su nivel de seguridad (*Reconocido* o *Revisar*), deduce el tipo y el nombre, y deja corregirlo todo antes de guardar. Lo que corriges para cada web (nombre, tipo, idioma) se recuerda en *Webs recordadas*. No visita ninguna web: solo analiza lo que pegas.
 - **Tus enlaces:** en cada ficha, una sección propia. Pegas un enlace, la app deduce el tipo (vídeo directo, embed o página externa) y el nombre, y lo guarda solo en este navegador. Cada enlace tiene su botón para quitarlo.
 - **Lo que no se incluye:** listas de webs de retransmisión o de partidos completos sin derechos (por ejemplo, la sección de deportes en directo de FMHY, nfl-video.com o los foros de Rojadirecta).
 - **Pruebas:** usan respuestas reales de ESPN grabadas el 30-11-2026 (`tests/fixtures/espn`).
@@ -149,7 +150,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 63 de 63 (también 3 veces seguidas: 177 de 177 antes de esta tanda) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 65 de 65 (también 2 veces seguidas: 130 de 130) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.

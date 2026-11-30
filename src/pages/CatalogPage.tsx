@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { KIND_LABEL } from '../components/bits';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { KIND_LABEL, TeamLogo } from '../components/bits';
 import { IconAlert, IconDownload, IconPlus, IconUpload } from '../components/icons';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
 import { entrySig, expandEntry, mergeCorrection, splitCorrection } from '../lib/catalog';
@@ -10,8 +10,12 @@ import type { Match, MatchStatus, Sport } from '../lib/types';
 import { setLogosEnabled, useLogosEnabled } from '../lib/teamLook';
 import { setYtKey, testKey, useYtKey } from '../lib/live/youtube';
 import { domainOf, isRelative, resolveAppUrl } from '../lib/url';
+import { detectLink, extractLinks, guessMatch, type SourceRule } from '../lib/linkmatch';
+import { dbGet, dbSet } from '../lib/db';
+import type { SourceKind } from '../lib/types';
 
 const TABS = [
+  ['fuentes', 'Mis fuentes'],
   ['nuevo', 'Añadir partido'],
   ['importar', 'Importar y exportar'],
   ['feeds', 'Feeds'],
@@ -53,7 +57,7 @@ function matchLine(m: Match) {
 }
 
 export function CatalogPage({ tab: rawTab }: { tab?: string }) {
-  const tab: Tab = (TABS.find(([k]) => k === rawTab)?.[0] ?? 'nuevo') as Tab;
+  const tab: Tab = (TABS.find(([k]) => k === rawTab)?.[0] ?? 'fuentes') as Tab;
   const store = useStore();
   const { pending, doubts } = store;
   return (
@@ -73,6 +77,7 @@ export function CatalogPage({ tab: rawTab }: { tab?: string }) {
           );
         })}
       </nav>
+      {tab === 'fuentes' && <MySources />}
       {tab === 'nuevo' && <NewMatch />}
       {tab === 'importar' && <ImportExport />}
       {tab === 'feeds' && <Feeds />}
@@ -579,5 +584,269 @@ function Settings() {
         <button type="button" role="switch" className="switch" aria-checked={logos} aria-labelledby="ajuste-escudos" onClick={() => setLogosEnabled(!logos)} data-testid="logos-switch" />
       </div>
     </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Mis fuentes: pegar enlaces y que cada uno vaya a su partido          */
+/* ------------------------------------------------------------------ */
+
+interface LinkRow {
+  url: string;
+  domain: string;
+  error?: string;
+  matchId: string;
+  confidence: 'seguro' | 'dudoso' | 'ninguno';
+  candidates: string[];
+  kind: SourceKind;
+  provider: string;
+  lang: string;
+  include: boolean;
+}
+
+const matchLabel = (m: Match) => `${m.home.short}–${m.away.short}, ${fmtDay(m.start)} ${fmtTime(m.start)}`;
+
+function MySources() {
+  const { matches, addManual } = useStore();
+  const [text, setText] = useState('');
+  const [rows, setRows] = useState<LinkRow[]>([]);
+  const [rules, setRules] = useState<Record<string, SourceRule>>({});
+  const [done, setDone] = useState<{ n: number; matches: Match[] } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    dbGet<Record<string, SourceRule>>('sourceRules').then((r) => setRules(r ?? {}));
+  }, []);
+
+  // Opciones del selector: por deporte y por fecha (lo más cercano a hoy primero).
+  const options = useMemo(() => {
+    const now = Date.now();
+    return [...matches].sort((a, b) => Math.abs(Date.parse(a.start) - now) - Math.abs(Date.parse(b.start) - now));
+  }, [matches]);
+  const byId = useMemo(() => new Map(matches.map((m) => [m.id, m])), [matches]);
+
+  const analyze = () => {
+    setDone(null);
+    const found = extractLinks(text);
+    if (!found.length) {
+      setRows([]);
+      setNotice('No hay enlaces en el texto. Pega direcciones que empiecen por https://');
+      return;
+    }
+    setNotice(null);
+    setRows(
+      found.map((f) => {
+        const g = guessMatch(f.context, matches);
+        const domain = domainOf(f.url);
+        const rule = rules[domain];
+        const det = detectLink(f.url);
+        return {
+          url: f.url,
+          domain,
+          error: f.error,
+          matchId: g.match?.id ?? '',
+          confidence: g.confidence,
+          candidates: g.candidates.map((m) => m.id),
+          kind: rule?.kind ?? det.kind,
+          provider: rule?.provider ?? det.provider,
+          lang: rule?.lang ?? 'es',
+          include: !f.error && !!g.match,
+        };
+      }),
+    );
+  };
+
+  const update = (i: number, patch: Partial<LinkRow>) => setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  const save = async () => {
+    const chosen = rows.filter((r) => r.include && !r.error && byId.has(r.matchId));
+    const all = [];
+    const errors: string[] = [];
+    for (const r of chosen) {
+      const m = byId.get(r.matchId)!;
+      const { entries, errors: e } = expandEntry(
+        { sport: m.sport, competition: m.competition, home: m.home, away: m.away, start: m.start, originId: m.originIds[0], source: { kind: r.kind, provider: r.provider, url: r.url, lang: r.lang || undefined } },
+        'Alta manual',
+      );
+      all.push(...entries);
+      errors.push(...e);
+    }
+    const res = addManual(all);
+    // Lo que corriges para cada web se recuerda para la próxima vez.
+    const nextRules = { ...rules };
+    for (const r of chosen) nextRules[r.domain] = { provider: r.provider, kind: r.kind, lang: r.lang };
+    setRules(nextRules);
+    await dbSet('sourceRules', nextRules);
+    const touched = [...new Set(chosen.map((r) => r.matchId))].map((id) => byId.get(id)!).filter(Boolean);
+    setDone({ n: res.added, matches: touched });
+    setNotice(errors.length ? errors[0] : res.unchanged ? `${res.unchanged} ya estaban añadidos.` : null);
+    setRows([]);
+    setText('');
+  };
+
+  const ready = rows.filter((r) => r.include && !r.error && r.matchId).length;
+
+  return (
+    <>
+      <section className="panel sources-hub">
+        <h2>Mis fuentes</h2>
+        <p>
+          Pega aquí todos tus enlaces, uno por línea o mezclados con texto («Patriots vs Bills https://…»). Tele90 reconoce los equipos en el texto o en la propia
+          dirección (también alias como «NE Patriots» o «Atleti») y la fecha si aparece, y pone cada enlace en su partido. Revisa la propuesta antes de guardar.
+        </p>
+        <label className="field">
+          Enlaces
+          <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} placeholder={'Patriots vs Bills https://…\nhttps://ejemplo.org/real-madrid-barcelona-2026-12-06'} data-testid="hub-text" />
+        </label>
+        <div className="row-actions">
+          <button type="button" className="small-btn primary" disabled={!text.trim()} onClick={analyze} data-testid="hub-analyze">
+            Analizar enlaces
+          </button>
+        </div>
+        {notice && (
+          <p className="note" role="status">
+            {notice}
+          </p>
+        )}
+        {done && (
+          <div className="report" role="status" data-testid="hub-done">
+            <strong>{done.n === 1 ? '1 enlace añadido' : `${done.n} enlaces añadidos`}.</strong>
+            <ul>
+              {done.matches.map((m) => (
+                <li key={m.id}>
+                  <a href={hrefFor({ name: 'match', id: m.id })}>
+                    {m.home.name} – {m.away.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {rows.length > 0 && (
+        <section className="panel" aria-labelledby="propuesta-titulo">
+          <h2 id="propuesta-titulo">Propuesta</h2>
+          <p>
+            {rows.length} enlaces. Los marcados en ámbar se reconocieron con seguridad; los de «Revisar» conviene comprobarlos.
+          </p>
+          <ul className="hub-list" data-testid="hub-list">
+            {rows.map((r, i) => {
+              const m = byId.get(r.matchId);
+              const cands = r.candidates.map((id) => byId.get(id)).filter((x): x is Match => !!x);
+              return (
+                <li key={r.url} className="hub-row" data-confidence={r.error ? 'error' : r.matchId ? r.confidence : 'ninguno'} style={{ ['--i' as string]: Math.min(i, 12) }}>
+                  <label className="hub-check">
+                    <input type="checkbox" checked={r.include} disabled={!!r.error || !r.matchId} onChange={(e) => update(i, { include: e.target.checked })} />
+                    <span className="sr-only">Añadir este enlace</span>
+                  </label>
+                  <div className="hub-main">
+                    <div className="hub-url">
+                      <strong>{r.domain}</strong>
+                      <span title={r.url}>{r.url}</span>
+                    </div>
+                    {r.error ? (
+                      <p className="field-error">
+                        <IconAlert /> {r.error}
+                      </p>
+                    ) : (
+                      <div className="hub-fields">
+                        <div className="hub-match">
+                          {m ? (
+                            <span className="hub-teams" aria-hidden="true">
+                              <TeamLogo team={m.home} sport={m.sport} size={26} />
+                              <TeamLogo team={m.away} sport={m.sport} size={26} />
+                            </span>
+                          ) : null}
+                          <select value={r.matchId} onChange={(e) => update(i, { matchId: e.target.value, include: !!e.target.value, confidence: 'seguro' })} aria-label="Partido" data-testid="hub-match">
+                            <option value="">Elige el partido…</option>
+                            {cands.length > 0 && (
+                              <optgroup label="Coincidencias">
+                                {cands.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {matchLabel(c)}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {(['nfl', 'futbol'] as const).map((sp) => (
+                              <optgroup key={sp} label={sp === 'nfl' ? 'NFL' : 'Fútbol'}>
+                                {options
+                                  .filter((o) => o.sport === sp && !r.candidates.includes(o.id))
+                                  .map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                      {matchLabel(o)}
+                                    </option>
+                                  ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                          <span className="hub-badge" data-confidence={r.matchId ? r.confidence : 'ninguno'}>
+                            {!r.matchId ? 'Sin partido' : r.confidence === 'seguro' ? 'Reconocido' : 'Revisar'}
+                          </span>
+                        </div>
+                        <select value={r.kind} onChange={(e) => update(i, { kind: e.target.value as SourceKind })} aria-label="Tipo">
+                          <option value="external">{KIND_LABEL.external}</option>
+                          <option value="embed">{KIND_LABEL.embed}</option>
+                          <option value="video">{KIND_LABEL.video}</option>
+                        </select>
+                        <input value={r.provider} onChange={(e) => update(i, { provider: e.target.value })} maxLength={60} aria-label="Nombre" />
+                        <select value={r.lang} onChange={(e) => update(i, { lang: e.target.value })} aria-label="Idioma">
+                          <option value="es">Español</option>
+                          <option value="en">Inglés</option>
+                          <option value="">Sin idioma</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="row-actions">
+            <button type="button" className="small-btn primary" disabled={!ready} onClick={save} data-testid="hub-save">
+              {ready === 1 ? 'Añadir 1 enlace' : `Añadir ${ready} enlaces`}
+            </button>
+            <button type="button" className="small-btn" onClick={() => setRows([])}>
+              Descartar
+            </button>
+          </div>
+        </section>
+      )}
+
+      {Object.keys(rules).length > 0 && (
+        <section className="panel">
+          <h2>Webs recordadas</h2>
+          <p>Nombre, tipo e idioma que se aplican automáticamente a los enlaces de cada web.</p>
+          <ul className="list-plain">
+            {Object.entries(rules).map(([d, r]) => (
+              <li key={d} className="card-row">
+                <div>
+                  <strong>{d}</strong>
+                  <div className="sub">
+                    {r.provider}, {KIND_LABEL[r.kind].toLowerCase()}
+                    {r.lang ? `, ${r.lang === 'es' ? 'español' : r.lang === 'en' ? 'inglés' : r.lang}` : ''}
+                  </div>
+                </div>
+                <div className="btns">
+                  <button
+                    type="button"
+                    className="small-btn"
+                    onClick={async () => {
+                      const next = { ...rules };
+                      delete next[d];
+                      setRules(next);
+                      await dbSet('sourceRules', next);
+                    }}
+                  >
+                    Olvidar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }

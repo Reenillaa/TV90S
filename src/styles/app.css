@@ -4197,3 +4197,123 @@ legend {
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Mis fuentes: pegar y asignar                                        */
+/* ------------------------------------------------------------------ */
+
+.sources-hub textarea {
+  min-height: 160px;
+}
+.hub-list {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.hub-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line-strong);
+  background: var(--carbon);
+  animation: seed-in 0.45s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+.hub-row[data-confidence='seguro'] {
+  border-left-color: var(--amber);
+}
+.hub-row[data-confidence='dudoso'] {
+  border-left-style: dashed;
+  border-left-color: var(--white);
+}
+.hub-row[data-confidence='error'] {
+  opacity: 0.7;
+}
+.hub-check input {
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  accent-color: var(--amber);
+}
+.hub-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.hub-url {
+  display: grid;
+  min-width: 0;
+}
+.hub-url strong {
+  font-weight: 700;
+}
+.hub-url span {
+  font-size: 0.8rem;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr);
+  gap: 8px;
+  align-items: center;
+}
+.hub-fields select,
+.hub-fields input {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-1);
+  color: var(--ink);
+  min-width: 0;
+  width: 100%;
+}
+.hub-match {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.hub-teams {
+  display: flex;
+}
+.hub-teams .team-logo + .team-logo {
+  margin-left: -6px;
+}
+.hub-badge {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.hub-badge[data-confidence='seguro'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--carbon);
+}
+.hub-badge[data-confidence='dudoso'] {
+  border-style: dashed;
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .hub-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hub-match {
+    grid-column: 1 / -1;
+  }
+}
+.hub-badge {
+  min-width: max-content;
+}

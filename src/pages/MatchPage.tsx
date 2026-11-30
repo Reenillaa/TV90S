@@ -7,23 +7,12 @@ import { Player } from '../components/Player';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
 import { entrySig, expandEntry } from '../lib/catalog';
 import { useHighlights } from '../lib/live/youtube';
+import { detectLink } from '../lib/linkmatch';
 import { hrefFor } from '../lib/router';
 import { useStore } from '../lib/store';
 import { fmtDay, fmtLong } from '../lib/time';
-import type { Match, PlaybackState, Source, SourceKind } from '../lib/types';
+import type { Match, PlaybackState, Source } from '../lib/types';
 import { domainOf, isRelative, toEmbedUrl } from '../lib/url';
-
-/** Deduce el tipo de fuente y un nombre legible a partir del enlace. */
-function detectLink(url: string): { kind: SourceKind; provider: string } {
-  const lower = url.toLowerCase().split('?')[0];
-  let kind: SourceKind = 'external';
-  if (/\.(m3u8|mp4|m4v|webm)$/.test(lower)) kind = 'video';
-  else if (/^https:\/\/(www\.)?(youtube\.com\/(watch|embed|live)|youtu\.be\/|player\.vimeo\.com|vimeo\.com\/\d)/.test(lower)) kind = 'embed';
-  const host = domainOf(url);
-  const name = host.split('.').slice(-2, -1)[0] ?? host;
-  const provider = name === 'youtube' || name === 'youtu' ? 'YouTube' : name.charAt(0).toUpperCase() + name.slice(1);
-  return { kind, provider: provider || 'Mi enlace' };
-}
 
 interface Props {
   match: Match | undefined;

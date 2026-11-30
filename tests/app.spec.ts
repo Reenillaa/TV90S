@@ -225,6 +225,45 @@ test.describe('importación', () => {
     await expect(page.getByTestId('doubt-list').locator('> li', { hasText: 'Dolphins' })).toHaveCount(0);
   });
 
+  test('mis fuentes: pegar varios enlaces y que cada uno vaya a su partido', async ({ page }) => {
+    await page.goto('/#/catalogo');
+    await expect(page.getByRole('heading', { name: 'Mis fuentes' })).toBeVisible();
+    await page.getByTestId('hub-text').fill(
+      [
+        'Chiefs vs Ravens https://www.example.org/ver/partido-1',
+        'https://otraweb.example.net/nfl/new-england-patriots-buffalo-bills',
+        'https://www.youtube.com/watch?v=aqz-KE-bpKQ real madrid barcelona resumen',
+        'https://sinpistas.example.com/directo',
+        'javascript:alert(1)',
+        'Hora: 20:00, sin enlace',
+      ].join('\n'),
+    );
+    await page.getByTestId('hub-analyze').click();
+    const rows = page.getByTestId('hub-list').locator('.hub-row');
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(0)).toHaveAttribute('data-confidence', 'seguro');
+    await expect(rows.nth(0).getByTestId('hub-match')).toHaveValue('demo-nfl-kc-bal');
+    await expect(rows.nth(1).getByTestId('hub-match')).toHaveValue('demo-nfl-ne-buf');
+    await expect(rows.nth(2).getByTestId('hub-match')).toHaveValue('demo-fut-rma-fcb');
+    await expect(rows.nth(2).getByLabel('Tipo')).toHaveValue('embed');
+    await expect(rows.nth(3)).toHaveAttribute('data-confidence', 'ninguno');
+    await expect(rows.nth(3).locator('input[type=checkbox]')).not.toBeChecked();
+    await expect(rows.nth(4)).toContainText('Esquema no permitido');
+    // Nombre propio para esa web: se recordará
+    await rows.nth(0).getByLabel('Nombre').fill('Mi web');
+    await page.getByTestId('hub-save').click();
+    await expect(page.getByTestId('hub-done')).toContainText('3 enlaces añadidos');
+    await page.getByTestId('hub-done').getByRole('link', { name: /Kansas City Chiefs/ }).click();
+    await expect(page.locator('.source-group[data-mine]')).toContainText('Mi web');
+    // La web recordada aplica su nombre a un enlace nuevo
+    await page.goto('/#/catalogo/fuentes');
+    await expect(page.locator('.panel', { hasText: 'Webs recordadas' })).toContainText('example.org');
+    await page.getByTestId('hub-text').fill('Eagles - Cowboys https://www.example.org/otro');
+    await page.getByTestId('hub-analyze').click();
+    await expect(page.getByTestId('hub-list').locator('.hub-row').first().getByLabel('Nombre')).toHaveValue('Mi web');
+    await expect(page.getByTestId('hub-list').locator('.hub-row').first().getByTestId('hub-match')).toHaveValue('demo-nfl-phi-dal');
+  });
+
   test('alta manual con una página externa de terceros', async ({ page }) => {
     await page.goto('/#/catalogo/nuevo');
     const form = page.getByTestId('new-match-form');
