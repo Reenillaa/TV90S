@@ -57,7 +57,7 @@ export async function openText(src: string | File): Promise<AsyncGenerator<strin
     try {
       res = await fetch(target, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
     } catch {
-      throw new Error('No se pudo leer desde el navegador (red o permisos CORS del servidor).');
+      throw Object.assign(new Error('El servidor no deja que una web lea esa dirección (permisos CORS) o no responde.'), { blocked: target });
     }
     if (!res.ok || !res.body) throw new Error(`La dirección respondió HTTP ${res.status}.`);
     body = res.body;

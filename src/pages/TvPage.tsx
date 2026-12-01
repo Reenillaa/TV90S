@@ -95,7 +95,7 @@ function AddList({
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   /** Lee una dirección o archivo y decide si es una lista M3U o una guía XMLTV. */
@@ -134,7 +134,8 @@ function AddList({
       setName('');
       setMsg({ ok: true, text: status?.(result) ?? 'Hecho.' });
     } catch (e) {
-      setMsg({ ok: false, text: (e as Error).message });
+      const blocked = (e as { blocked?: string }).blocked;
+      setMsg({ ok: false, text: (e as Error).message, href: blocked });
     } finally {
       setBusy(null);
     }
@@ -162,7 +163,6 @@ function AddList({
         <input
           ref={fileRef}
           type="file"
-          accept=".m3u,.m3u8,.txt,.xml,.gz,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain,text/xml,application/xml,application/gzip"
           className="sr-only"
           data-testid="tv-file"
           onChange={async (e) => {
@@ -188,6 +188,12 @@ function AddList({
       {msg && (
         <p className={msg.ok ? 'field-ok' : 'field-error'} role={msg.ok ? 'status' : 'alert'}>
           {msg.text}
+          {msg.href && (
+            <span className="tv-blocked-help">
+              Truco: <a href={msg.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">abre la dirección</a>, se descargará un archivo (a veces se llama
+              «get.php» o no tiene extensión) y súbelo con «Desde archivo». Se lee igual.
+            </span>
+          )}
         </p>
       )}
     </section>

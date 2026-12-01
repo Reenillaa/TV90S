@@ -4912,3 +4912,17 @@ legend {
     width: 72px;
   }
 }
+.tv-blocked-help {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-2);
+}
+.tv-blocked-help a {
+  color: var(--amber);
+}
+.tv-add .field-error {
+  flex-wrap: wrap;
+}
+.tv-add .field-error .tv-blocked-help {
+  flex-basis: 100%;
+}

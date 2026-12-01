@@ -210,3 +210,15 @@ test('TV: la programación enseña todos los canales de la guía, quita etiqueta
   await expect(page.getByTestId('tv-led')).toHaveText('CH 002');
   await expect(page.getByTestId('tv-epg')).toContainText('Clip Show');
 });
+
+test('TV: si el servidor no deja leer la lista (CORS), explica cómo descargarla y subirla, y acepta archivos «get.php»', async ({ page, context }) => {
+  await context.route('https://panel.example.org/**', (r) => r.abort('accessdenied')); // el navegador lo ve igual que un bloqueo CORS
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://panel.example.org/get.php?type=m3u_plus');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  const alert = page.locator('.tv-add [role=alert]');
+  await expect(alert).toContainText('permisos CORS');
+  await expect(alert.getByRole('link', { name: 'abre la dirección' })).toHaveAttribute('href', 'https://panel.example.org/get.php?type=m3u_plus');
+  await page.getByTestId('tv-file').setInputFiles({ name: 'get.php', mimeType: 'application/octet-stream', buffer: Buffer.from(M3U) });
+  await expect(page.locator('.tv-add [role=status]')).toContainText('3 canales');
+});
