@@ -32,6 +32,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (MEDIA.test(url.pathname) || req.headers.has('range')) return;
   if (url.pathname.includes('/demo/')) return;
+  // La nube (api/sync.php) siempre va a la red
+  if (url.pathname.includes('/api/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

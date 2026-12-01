@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { countdown, RollNumber, DemoBadge, KIND_LABEL, KindIcon, langName, nick, ProgressBar, sourceSummary, StateLine, StatusBadge, TeamLogo } from '../components/bits';
 import { matchVars, teamLook } from '../lib/teamLook';
 import { favKey } from '../lib/agenda';
@@ -16,6 +16,7 @@ import type { Match, PlaybackState, Source } from '../lib/types';
 import { domainOf, isRelative, toEmbedUrl } from '../lib/url';
 import { playableHere } from '../lib/iptv';
 import { channelFromPick, pickForMatch, sectionLabel, sourceFromPick, useSections } from '../lib/sections';
+import { useSpares } from '../lib/spares';
 import { OpenOutside } from './TvPage';
 
 interface Props {
@@ -32,6 +33,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<SourceDraft>(emptySource);
   const [formMsg, setFormMsg] = useState<string | null>(null);
+  const failedRef = useRef<string | undefined>(undefined);
 
   // Resúmenes oficiales de YouTube (con clave propia): se ven dentro de la app.
   const hl = useHighlights(match);
@@ -51,11 +53,26 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
   const sec = pickForMatch(sections.map, match);
   const secSource = useMemo(() => (sec ? sourceFromPick(sec.pick, sec.section) : null), [sec?.pick, sec?.section]); // eslint-disable-line react-hooks/exhaustive-deps
   const secChannel = useMemo(() => (sec ? channelFromPick(sec.pick) : null), [sec?.pick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allSources = useMemo(() => [...(secSource ? [secSource] : []), ...hlSources, ...(match?.sources ?? [])], [secSource, hlSources, match]);
+  // Sus canales de repuesto (los mismos que pusiste en la tele), justo detrás
+  const spares = useSpares();
+  const secChain = useMemo(() => {
+    if (!sec || !secSource || !secChannel) return [] as { source: Source; channel: typeof secChannel }[];
+    const list = spares.map[sec.pick.channelId] ?? [];
+    return [
+      { source: secSource, channel: secChannel },
+      ...list.map((x, i) => ({
+        source: { ...sourceFromPick({ ...sec.pick, channelId: `${sec.pick.channelId}~${x.id}`, name: x.name, url: x.url }, sec.section), provider: `${x.name} (repuesto ${i + 1})` },
+        channel: { ...secChannel, id: `${secChannel.id}~${x.id}`, name: x.name, url: x.url, insecure: x.insecure },
+      })),
+    ];
+  }, [sec, secSource, secChannel, spares.map]);
+  const allSources = useMemo(() => [...secChain.map((x) => x.source), ...hlSources, ...(match?.sources ?? [])], [secChain, hlSources, match]);
   const defaultSource = useMemo(() => secSource ?? hlSources[0] ?? match?.sources.find((s) => s.kind !== 'external') ?? match?.sources[0], [match, hlSources, secSource]);
   // Hasta saber si hay canal del apartado no se arranca nada (evita empezar con otra fuente y saltar)
   const source = sections.ready ? (allSources.find((s) => s.id === selectedSource) ?? defaultSource ?? null) : null;
-  const onSecChannel = !!secSource && source?.id === secSource.id;
+  const chainAt = secChain.findIndex((x) => x.source.id === source?.id);
+  const onSecChannel = chainAt >= 0;
+  const chainChannel = chainAt >= 0 ? secChain[chainAt].channel : null;
 
   useEffect(() => {
     document.title = match ? `${match.home.short}–${match.away.short} | Tele90` : 'Partido no encontrado | Tele90';
@@ -90,6 +107,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
   const nextSource = candidates.find((s) => s.kind !== 'external') ?? candidates[0];
   const fav = favorites.includes(match.id);
 
+  failedRef.current = source?.id;
   const select = (id: string) => {
     if (id === source?.id) return;
     onSelectSource(match.id, id);
@@ -260,8 +278,8 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
 
       <div className="watch">
         <div className="watch-main">
-        {onSecChannel && secChannel && !playableHere(secChannel) ? (
-          <OpenOutside key={secChannel.id} channel={secChannel} />
+        {onSecChannel && chainChannel && !playableHere(chainChannel) ? (
+          <OpenOutside key={chainChannel.id} channel={chainChannel} />
         ) : (
         <Player
           source={source}
@@ -270,7 +288,16 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
           online={online}
           attempt={attempt}
           hasAlternative={!!nextSource}
-          onState={(s) => source && setPlayback(source.id, s)}
+          onState={(s) => {
+            if (!source) return;
+            setPlayback(source.id, s);
+            // El canal del apartado no va: a su siguiente repuesto, solo
+            if (s.kind === 'error' && chainAt >= 0) {
+              const next = secChain.slice(chainAt + 1).find((x) => playableHere(x.channel!));
+              const failed = source.id;
+              if (next) setTimeout(() => failedRef.current === failed && select(next.source.id), 700);
+            }
+          }}
           onTryNext={() => nextSource && select(nextSource.id)}
           onRetry={() => {
             if (source) setPlayback(source.id, { kind: 'loading' });
@@ -343,7 +370,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
                 </h3>
                 <ul className="source-list">
                   <li className="source-item">
-                    <button type="button" className="source-btn" aria-pressed={onSecChannel} onClick={() => select(secSource.id)} data-source={secSource.id}>
+                    <button type="button" className="source-btn" aria-pressed={chainAt === 0} onClick={() => select(secSource.id)} data-source={secSource.id}>
                       <span className="kind-icon">
                         <KindIcon kind="video" />
                       </span>
@@ -358,6 +385,22 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
                       </span>
                     </button>
                   </li>
+                  {secChain.slice(1).map(({ source: x }) => (
+                    <li key={x.id} className="source-item">
+                      <button type="button" className="source-btn" aria-pressed={x.id === source?.id} onClick={() => select(x.id)} data-source={x.id}>
+                        <span className="kind-icon">
+                          <KindIcon kind="video" />
+                        </span>
+                        <span>
+                          <strong>{x.provider}</strong>
+                          <span className="line">
+                            <span>Repuesto</span>
+                          </span>
+                          <StateLine state={playback[x.id]} kind="video" />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               </section>
             )}

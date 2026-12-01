@@ -8,6 +8,8 @@ import { useStore } from '../lib/store';
 import type { PlaybackState, Source } from '../lib/types';
 import { guessFormat } from '../lib/url';
 import { CompLogo } from '../components/SubNav';
+import { cloudLink, joinCloud, useCloud } from '../lib/cloud';
+import { spareFromChannel, spareFromUrl, suggestions, useSpares, type Spare } from '../lib/spares';
 import { pickFromChannel, SECTIONS, useSections, type SectionMap, type SectionPick } from '../lib/sections';
 
 const lastKey = (pid: string) => (pid === DEFAULT_PROFILE ? 'tele90:tv-ultimo' : `tele90:tv-ultimo:${pid}`);
@@ -364,6 +366,137 @@ function SectionsPanel({ lists, map, onSet, current, currentList }: { lists: Pla
             );
           })}
         </ul>
+      )}
+    </section>
+  );
+}
+
+/** Canales de repuesto del canal sintonizado: se prueban solos, en orden, si no va. */
+function SparesPanel({
+  channel,
+  lists,
+  spares,
+  onAdd,
+  onRemove,
+  onMove,
+  onTry,
+  active,
+}: {
+  channel: Channel;
+  lists: Playlist[];
+  spares: Spare[];
+  onAdd: (s: Spare) => void;
+  onRemove: (id: string) => void;
+  onMove: (id: string, dir: -1 | 1) => void;
+  onTry: (index: number) => void;
+  active: number;
+}) {
+  const [q, setQ] = useState('');
+  const [url, setUrl] = useState('');
+  const [open, setOpen] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const sug = useMemo(() => suggestions(channel, lists, spares), [channel, lists, spares]);
+  const results = useMemo(() => {
+    const k = norm(q.trim());
+    if (!k) return [];
+    const taken = new Set([channel.url, ...spares.map((x) => x.url)]);
+    return lists.flatMap((l) => l.channels.filter((c) => !taken.has(c.url) && norm(c.name).includes(k)).map((c) => ({ c, l }))).slice(0, 10);
+  }, [q, lists, channel, spares]);
+  return (
+    <section className="tv-spares" data-testid="tv-spares" data-has={spares.length > 0 || undefined}>
+      <div className="tv-spares-head">
+        <span>
+          <strong>Canales de repuesto</strong> de {channel.name}
+          <em>{spares.length ? 'Si no va, se prueban solos en este orden.' : 'Si este canal se cae, salta solo al siguiente que pongas aquí.'}</em>
+        </span>
+        <button type="button" className="small-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="tv-spares-add">
+          {open ? 'Cerrar' : '+ Añadir'}
+        </button>
+      </div>
+      {spares.length > 0 && (
+        <ol className="tv-spare-list">
+          {spares.map((x, i) => (
+            <li key={x.id} data-on={active === i + 1 || undefined}>
+              <span className="tv-spare-n num">{i + 1}</span>
+              <span className="tv-spare-name">
+                <b>{x.name}</b>
+                <em>
+                  {x.listName ?? new URL(x.url).hostname}
+                  {x.insecure ? ' · http' : ''}
+                </em>
+              </span>
+              <button type="button" className="tv-mini" onClick={() => onTry(i + 1)} aria-label={`Probar ${x.name}`} title="Probar ahora">
+                ▶
+              </button>
+              <button type="button" className="tv-mini" onClick={() => onMove(x.id, -1)} disabled={i === 0} aria-label="Subir">
+                ▲
+              </button>
+              <button type="button" className="tv-mini" onClick={() => onMove(x.id, 1)} disabled={i === spares.length - 1} aria-label="Bajar">
+                ▼
+              </button>
+              <button type="button" className="tv-mini" onClick={() => onRemove(x.id)} aria-label={`Quitar ${x.name}`}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {sug.length > 0 && (
+        <div className="tv-spare-sug">
+          <span>El mismo canal en tus listas:</span>
+          {sug.map(({ channel: c, list: l }) => (
+            <button key={l.id + c.id} type="button" className="chip" onClick={() => onAdd(spareFromChannel(c, l.name))} data-testid="tv-spare-sug">
+              + {c.name} <em>({l.name})</em>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <div className="tv-spare-add">
+          <input className="tv-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar otro canal en tus listas" aria-label="Buscar canal de repuesto" autoFocus data-testid="tv-spare-search" />
+          {results.length > 0 && (
+            <ul className="tv-sec-results">
+              {results.map(({ c, l }) => (
+                <li key={l.id + c.id}>
+                  <button
+                    type="button"
+                    className="tv-sec-result"
+                    onClick={() => {
+                      onAdd(spareFromChannel(c, l.name));
+                      setQ('');
+                    }}
+                  >
+                    <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                    <span>
+                      <b>{c.name}</b>
+                      <em>{l.name}</em>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            className="tv-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const sp = spareFromUrl(url, channel.name + ' (alternativa)');
+              if (!sp) {
+                setErr('Esa dirección no vale: tiene que empezar por http:// o https://');
+                return;
+              }
+              onAdd(sp);
+              setUrl('');
+              setErr(null);
+            }}
+          >
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="…o pega una dirección (.m3u8, .ts)" inputMode="url" spellCheck={false} aria-label="Dirección de repuesto" data-testid="tv-spare-url" />
+            <button type="submit" className="small-btn primary" disabled={!url.trim()}>
+              Añadir
+            </button>
+          </form>
+          {err && <p className="field-error">{err}</p>}
+        </div>
       )}
     </section>
   );
@@ -922,15 +1055,110 @@ function ProfilePanel({
   );
 }
 
+/* ───────────── Nube ───────────── */
+/** Códigos de enlace ya usados en esta visita (la vista se vuelve a montar al restaurar). */
+const JOINED = new Set<string>();
+function CloudPanel({ join, compact = false }: { join?: string; compact?: boolean }) {
+  const cloud = useCloud();
+  const [input, setInput] = useState(join ?? '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const doJoin = async (v: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await joinCloud(v);
+      setMsg({ ok: true, text: 'Listo: ya tienes aquí todo lo de tu nube.' });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Enlace #/tv/nube/CODIGO: se usa directamente
+  useEffect(() => {
+    if (join && cloud.available && !JOINED.has(join) && join !== cloud.code) {
+      JOINED.add(join);
+      doJoin(join);
+    }
+  }, [join, cloud.available, cloud.code]);
+  if (!cloud.available) return null;
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 1600);
+    } catch {
+      setMsg({ ok: false, text: 'El navegador no deja copiar: selecciona el código a mano.' });
+    }
+  };
+  const when = cloud.savedAt ? new Date(cloud.savedAt).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  return (
+    <section className="panel tv-cloud" data-status={cloud.status} data-testid="tv-cloud" aria-labelledby="tv-nube-titulo">
+      <div className="tv-cloud-head">
+        <span className="tv-cloud-icon" aria-hidden="true">
+          ☁
+        </span>
+        <div>
+          <h2 id="tv-nube-titulo">Tu nube</h2>
+          <p className="sub" data-testid="tv-cloud-status">
+            {cloud.status === 'saving'
+              ? 'Guardando…'
+              : cloud.status === 'restored'
+                ? 'Listo: ya tienes aquí todo lo de tu nube.'
+                : cloud.status === 'error'
+                ? `No se pudo guardar (${cloud.error ?? 'sin conexión'}). Se reintenta en el próximo cambio.`
+                : cloud.code
+                  ? `Todo guardado en tu servidor${when ? ` (${when})` : ''}. Aunque el navegador borre sus datos o cambies de móvil, tus listas vuelven solas.`
+                  : 'En cuanto añadas una lista se guarda sola en tu servidor.'}
+          </p>
+        </div>
+      </div>
+      {cloud.code && !compact && (
+        <div className="tv-cloud-code">
+          <span>Tu código:</span>
+          <code data-testid="tv-cloud-code">{cloud.code}</code>
+          <button type="button" className="small-btn" onClick={() => copy(cloud.code!, 'code')}>
+            {copied === 'code' ? 'Copiado' : 'Copiar código'}
+          </button>
+          <button type="button" className="small-btn" onClick={() => copy(cloudLink(cloud.code!), 'link')}>
+            {copied === 'link' ? 'Copiado' : 'Copiar enlace'}
+          </button>
+        </div>
+      )}
+      {cloud.code && !compact && <p className="note">Guárdalo en tus notas. En otro móvil u ordenador, abre el enlace o pega el código aquí abajo y tendrás las mismas listas.</p>}
+      <form
+        className="tv-form tv-cloud-join"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (input.trim()) doJoin(input.trim());
+        }}
+      >
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="¿Tienes un código? t90-…" aria-label="Código de tu nube" spellCheck={false} autoCapitalize="off" data-testid="tv-cloud-input" />
+        <button type="submit" className="small-btn primary" disabled={busy || !input.trim()}>
+          {busy ? 'Recuperando…' : 'Recuperar mis listas'}
+        </button>
+      </form>
+      {msg && (
+        <p className={msg.ok ? 'field-ok' : 'field-error'} role={msg.ok ? 'status' : 'alert'}>
+          {msg.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /* ───────────── Página ───────────── */
-export function TvPage() {
+export function TvPage({ join }: { join?: string }) {
   const prof = useProfiles();
   const [importTick, setImportTick] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   if (!prof.ready) return <main id="contenido" className="tv-page" data-testid="tv-page" />;
   return (
     <TvProfileView
-      key={`${prof.current}-${importTick}`}
+      key={`${prof.current}-${importTick}-${prof.tick}`}
+      join={join}
       pid={prof.current}
       prof={prof}
       notice={notice}
@@ -944,11 +1172,15 @@ export function TvPage() {
 
 type Tab = 'tele' | 'guia' | 'listas';
 
-function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: ReturnType<typeof useProfiles>; onImported: (msg: string) => void; notice: string | null }) {
+function TvProfileView({ pid, prof, onImported, notice, join }: { pid: string; prof: ReturnType<typeof useProfiles>; onImported: (msg: string) => void; notice: string | null; join?: string }) {
   const { online } = useStore();
   const { lists, favs, ready, addList, removeList, toggleFav } = useTv(pid);
   const epg = useGuides(pid);
   const sections = useSections(pid);
+  const spares = useSpares(pid);
+  // 0 = el canal; 1, 2… = sus repuestos
+  const [spareIdx, setSpareIdx] = useState(0);
+  const [spareNote, setSpareNote] = useState<string | null>(null);
   const last = useMemo(() => readLast(pid), [pid]);
   const [tab, setTab] = useState<Tab | null>(null);
   const [listId, setListId] = useState<string | undefined>(last.list);
@@ -962,7 +1194,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
 
   // Sin listas, se empieza en «Listas»; con listas, en la tele.
   useEffect(() => {
-    if (ready && tab === null) setTab(lists.length ? 'tele' : 'listas');
+    if (ready && tab === null) setTab(lists.length && !join ? 'tele' : 'listas');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
   const activeTab: Tab = tab ?? (ready && lists.length === 0 ? 'listas' : 'tele');
@@ -1024,6 +1256,8 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
   const tune = (c: Channel | undefined, l = list) => {
     if (!c || !l) return;
     setChannelId(c.id);
+    setSpareIdx(0);
+    setSpareNote(null);
     setAttempt(0);
     setOsd((n) => n + 1);
     wake();
@@ -1116,7 +1350,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
       v.removeEventListener('tele90:muted-autoplay', onAuto);
       v.removeEventListener('tele90:no-audio', onNoAudio);
     };
-  }, [current?.id, attempt, activeTab]);
+  }, [current?.id, attempt, activeTab, spareIdx]);
 
   // OSD: nombre del canal unos segundos al cambiar
   const [osdOn, setOsdOn] = useState(false);
@@ -1196,8 +1430,29 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
     }
   };
 
-  const source: Source | null = current
-    ? { id: current.id, kind: 'video', provider: current.name, url: current.url, format: guessFormat(current.url) === 'auto' ? 'hls' : guessFormat(current.url), tryTs: true, origin: list?.name ?? 'Lista' }
+  const chain: Spare[] = current ? (spares.map[current.id] ?? []) : [];
+  const spare = spareIdx > 0 ? chain[spareIdx - 1] : undefined;
+  // Lo que suena ahora: el canal o uno de sus repuestos
+  const playing: Channel | undefined = current && spare ? { ...current, id: `${current.id}~${spare.id}`, name: spare.name, url: spare.url, insecure: spare.insecure, logo: spare.logo ?? current.logo } : current;
+  const stateKey = playing?.id ?? '';
+  const nextSpare = (from: number) => {
+    for (let i = from; i <= chain.length; i++) {
+      const sp = chain[i - 1];
+      if (sp && (!sp.insecure || playableHere({ ...current!, insecure: true }))) return i;
+    }
+    return -1;
+  };
+  const tunedRef = useRef<string | undefined>(undefined);
+  tunedRef.current = playing?.id;
+  const trySpare = (i: number, auto: boolean) => {
+    if (!current || i < 1 || i > chain.length) return;
+    setSpareIdx(i);
+    setAttempt(0);
+    setSpareNote(auto ? `${spareIdx === 0 ? current.name : (chain[spareIdx - 1]?.name ?? 'El repuesto')} no va: probando el repuesto ${i}, ${chain[i - 1].name}.` : null);
+    wake();
+  };
+  const source: Source | null = playing
+    ? { id: playing.id, kind: 'video', provider: playing.name, url: playing.url, format: guessFormat(playing.url) === 'auto' ? 'hls' : guessFormat(playing.url), tryTs: true, origin: spare?.listName ?? list?.name ?? 'Lista' }
     : null;
   const nowProg = current ? nowNext(epg.find(current), epg.now).now : undefined;
   const totalChannels = lists.reduce((a, l) => a + l.channels.length, 0);
@@ -1264,17 +1519,32 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
                 toggleFs();
               }}
             >
-              {current && !playableHere(current) ? (
-                <OpenOutside key={current.id} channel={current} />
+              {playing && !playableHere(playing) ? (
+                <OpenOutside key={playing.id} channel={playing} />
               ) : (
                 <Player
                   source={source}
-                  state={current ? states[current.id] : undefined}
+                  state={playing ? states[stateKey] : undefined}
                   online={online}
                   attempt={attempt}
-                  hasAlternative={visible.length > 1}
-                  onState={(s) => current && setStates((p) => ({ ...p, [current.id]: s }))}
-                  onTryNext={() => zap(1)}
+                  hasAlternative={visible.length > 1 || nextSpare(spareIdx + 1) > 0}
+                  onState={(s) => {
+                    if (!playing) return;
+                    setStates((p) => ({ ...p, [stateKey]: s }));
+                    // Canal caído: al siguiente repuesto, solo
+                    if (s.kind === 'error') {
+                      const n = nextSpare(spareIdx + 1);
+                      const failed = playing.id;
+                      // Solo si sigue sintonizado lo que ha fallado (no si ya has cambiado de canal)
+                      if (n > 0) setTimeout(() => tunedRef.current === failed && trySpare(n, true), 700);
+                    }
+                    if (s.kind === 'playing' && spareIdx === 0) setSpareNote(null);
+                  }}
+                  onTryNext={() => {
+                    const n = nextSpare(spareIdx + 1);
+                    if (n > 0) trySpare(n, false);
+                    else zap(1);
+                  }}
                   onRetry={reload}
                   autoPlay
                   nativeControls={false}
@@ -1306,7 +1576,22 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
                 </button>
               )}
 
-              {states[current?.id ?? '']?.kind === 'loading' && current && playableHere(current) && (
+              {(spareIdx > 0 || spareNote) && current && (
+                <div className="tv-spare-badge" data-testid="tv-spare-badge">
+                  <span>{spareNote ?? `Repuesto ${spareIdx}: ${spare?.name ?? ''}`}</span>
+                  {spareIdx > 0 && (
+                    <button type="button" onClick={() => {
+                      setSpareIdx(0);
+                      setSpareNote(null);
+                      setAttempt((a) => a + 1);
+                    }}>
+                      Volver al principal
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {states[stateKey]?.kind === 'loading' && playing && playableHere(playing) && (
                 <div className="tv-tuning" aria-hidden="true">
                   <span />
                   Sintonizando…
@@ -1393,6 +1678,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
                               {c.quality ? `, ${c.quality}` : ''}
                               {!playableHere(c) ? ', se abre fuera (http)' : ''}
                               {st?.kind === 'error' ? ', no disponible' : ''}
+                              {spares.map[c.id]?.length ? `, ${spares.map[c.id].length} de repuesto` : ''}
                             </span>
                             {on && (
                               <span className="tv-ch-epg">
@@ -1412,7 +1698,22 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
             </aside>
 
             <div className="tv-info">
-              {current && playableHere(current) && <QuickOutside channel={current} failed={states[current.id]?.kind === 'error'} />}
+              {playing && playableHere(playing) && <QuickOutside channel={playing} failed={states[stateKey]?.kind === 'error'} />}
+              {current && (
+                <SparesPanel
+                  channel={current}
+                  lists={lists}
+                  spares={chain}
+                  active={spareIdx}
+                  onAdd={(sp) => spares.add(current.id, sp)}
+                  onRemove={(id) => {
+                    if (spare?.id === id) setSpareIdx(0);
+                    spares.remove(current.id, id);
+                  }}
+                  onMove={(id, d) => spares.move(current.id, id, d)}
+                  onTry={(i) => trySpare(i, false)}
+                />
+              )}
               {current && <PinToSections channel={current} list={list} map={sections.map} onSet={sections.set} />}
               {current && <EpgNow key={current.id} progs={epg.find(current)} now={epg.now} />}
               <p className="note tv-hints">
@@ -1424,6 +1725,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
 
         {activeTab === 'listas' && (
           <>
+            {!lists.length && <CloudPanel join={join} compact />}
             <AddList
               onList={(name, text, url) => {
                 const pl = addList(name, text, url);
@@ -1518,6 +1820,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
                 </ul>
               </section>
             )}
+            {lists.length > 0 && <CloudPanel join={join} />}
             {prof.profile && (
               <ProfilePanel
                 pid={pid}

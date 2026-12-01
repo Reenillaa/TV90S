@@ -40,7 +40,15 @@ export function useProfiles() {
   const [ready, setReady] = useState(false);
   const [persisted, setPersisted] = useState<Persistence>('desconocido');
 
+  const [tick, setTick] = useState(0);
+  // Al restaurar desde la nube se vuelven a leer
   useEffect(() => {
+    const on = () => setTick((t) => t + 1);
+    addEventListener('tele90:tv-restored', on);
+    return () => removeEventListener('tele90:tv-restored', on);
+  }, []);
+  useEffect(() => {
+    setCurrent(readCurrent());
     dbGet<Profile[]>('tv-profiles').then((p) => {
       const list = p?.length ? p : [{ id: DEFAULT_PROFILE, name: 'Yo', color: PROFILE_COLORS[0], createdAt: new Date().toISOString() }];
       setProfiles(list);
@@ -56,7 +64,7 @@ export function useProfiles() {
         .then((ok) => setPersisted(ok ? 'si' : 'no'))
         .catch(() => setPersisted('desconocido'));
     }
-  }, []);
+  }, [tick]);
 
   const save = (next: Profile[]) => {
     setProfiles(next);
@@ -89,14 +97,14 @@ export function useProfiles() {
       const next = profiles.filter((p) => p.id !== id);
       if (!next.length) return;
       save(next);
-      for (const base of ['tv-lists', 'tv-favs', 'tv-epg', 'tv-secciones']) await dbSet(profileKey(id, base), undefined);
+      for (const base of ['tv-lists', 'tv-favs', 'tv-epg', 'tv-secciones', 'tv-repuestos']) await dbSet(profileKey(id, base), undefined);
       if (current === id) select(next[0].id);
     },
     [profiles, current, select],
   );
 
   const profile = profiles.find((p) => p.id === current) ?? profiles[0];
-  return { profiles, profile, current: profile?.id ?? current, ready, persisted, select, create, rename, remove };
+  return { profiles, profile, current: profile?.id ?? current, ready, persisted, select, create, rename, remove, tick };
 }
 
 /** Copia de seguridad de un perfil (las guías se guardan como direcciones y se vuelven a descargar). */
@@ -111,14 +119,17 @@ export interface Backup {
   guideUrls: { name: string; url: string }[];
   /** Canal de inicio por apartado (NFL, fútbol, LaLiga…). */
   sections?: Record<string, unknown>;
+  /** Canales de repuesto de cada canal. */
+  spares?: Record<string, unknown>;
 }
 
 export async function exportProfile(pid: string, profile: Profile): Promise<Backup> {
-  const [lists, favs, guides, sections] = await Promise.all([
+  const [lists, favs, guides, sections, spares] = await Promise.all([
     dbGet<unknown[]>(profileKey(pid, 'tv-lists')),
     dbGet<string[]>(profileKey(pid, 'tv-favs')),
     dbGet<{ name: string; url?: string }[]>(profileKey(pid, 'tv-epg')),
     dbGet<Record<string, unknown>>(profileKey(pid, 'tv-secciones')),
+    dbGet<Record<string, unknown>>(profileKey(pid, 'tv-repuestos')),
   ]);
   return {
     app: 'tele90',
@@ -130,6 +141,7 @@ export async function exportProfile(pid: string, profile: Profile): Promise<Back
     favs: favs ?? [],
     guideUrls: (guides ?? []).filter((g): g is { name: string; url: string } => !!g.url).map((g) => ({ name: g.name, url: g.url })),
     sections: sections ?? {},
+    spares: spares ?? {},
   };
 }
 
@@ -151,6 +163,7 @@ export function readBackup(text: string): Backup {
     favs: Array.isArray(data.favs) ? data.favs.filter((f) => typeof f === 'string') : [],
     guideUrls: Array.isArray(data.guideUrls) ? data.guideUrls.filter((g) => typeof g?.url === 'string' && /^https?:\/\//.test(g.url)).map((g) => ({ name: String(g.name ?? 'Guía').slice(0, 60), url: g.url })) : [],
     sections: cleanSections(data.sections),
+    spares: cleanSpares(data.spares),
   };
 }
 
@@ -158,6 +171,21 @@ export async function writeBackup(pid: string, b: Backup) {
   await dbSet(profileKey(pid, 'tv-lists'), b.lists);
   await dbSet(profileKey(pid, 'tv-favs'), b.favs);
   await dbSet(profileKey(pid, 'tv-secciones'), b.sections ?? {});
+  await dbSet(profileKey(pid, 'tv-repuestos'), b.spares ?? {});
+}
+
+function cleanSpares(raw: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^[\w-]{1,40}$/.test(k) || !Array.isArray(v)) continue;
+    const list = v
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof x.url === 'string' && /^https?:\/\//.test(x.url as string))
+      .slice(0, 12)
+      .map((x) => ({ id: String(x.id ?? x.url).slice(0, 40), name: String(x.name ?? 'Repuesto').slice(0, 80), url: (x.url as string).slice(0, 2048), insecure: (x.url as string).startsWith('http://'), listName: typeof x.listName === 'string' ? x.listName.slice(0, 60) : undefined }));
+    if (list.length) out[k] = list;
+  }
+  return out;
 }
 
 /** Solo se aceptan canales con dirección http(s) y textos cortos. */

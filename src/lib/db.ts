@@ -29,6 +29,12 @@ export async function dbGet<T>(key: string): Promise<T | undefined> {
   }
 }
 
+/** Mientras se restaura desde la nube, los cambios no se vuelven a subir. */
+let quiet = false;
+export const dbQuiet = (on: boolean) => {
+  quiet = on;
+};
+
 export async function dbSet<T>(key: string, value: T): Promise<void> {
   try {
     const db = await open();
@@ -38,6 +44,8 @@ export async function dbSet<T>(key: string, value: T): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+    // Lo de la tele (listas, favoritos, guías, apartados, repuestos, perfiles) se sube a la nube
+    if (key.startsWith('tv-') && !quiet) dispatchEvent(new CustomEvent('tele90:tv-changed', { detail: key }));
   } catch {
     /* modo privado o almacenamiento bloqueado: la app sigue con datos en memoria */
   }

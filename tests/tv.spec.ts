@@ -411,3 +411,88 @@ test('TV: canal de inicio por apartado: NFL y fútbol arrancan con el canal eleg
   await expect(page.getByTestId('match-page')).toBeVisible();
   await expect(page.getByTestId('section-channel')).toHaveCount(0);
 });
+
+test('TV: nube propia: se guarda sola, vuelve si el navegador lo borra y se recupera con el enlace en otro navegador', async ({ browser }) => {
+  // Servidor de la nube simulado (en Hostinger es api/sync.php)
+  const store = new Map<string, string>();
+  let cookie: string | null = null;
+  const nube = async (context: import('@playwright/test').BrowserContext, withCookie: boolean) => {
+    await blockEspn(context);
+    await context.route('https://listas.example.org/**', (r) => r.fulfill({ status: 200, contentType: 'audio/x-mpegurl', headers: { 'access-control-allow-origin': '*' }, body: M3U }));
+    await context.route('**/api/sync.php**', async (r) => {
+      const u = new URL(r.request().url());
+      const json = (status: number, body: unknown) => r.fulfill({ status, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
+      if (u.searchParams.has('ping')) return json(200, { ok: true, code: withCookie ? cookie : null });
+      const id = u.searchParams.get('id') ?? '';
+      if (r.request().method() === 'POST') {
+        const body = r.request().postData() ?? '';
+        const lists = (JSON.parse(body).profiles as { data: { 'tv-lists'?: unknown[] } }[]).reduce((a, p) => a + (p.data['tv-lists']?.length ?? 0), 0);
+        if (!lists && store.has(id)) return json(409, { error: 'vacío' });
+        store.set(id, body);
+        cookie = id;
+        return json(200, { ok: true, savedAt: JSON.parse(body).savedAt });
+      }
+      if (!store.has(id)) return json(404, { error: 'no' });
+      cookie = id;
+      if (u.searchParams.has('meta')) return json(200, { savedAt: JSON.parse(store.get(id)!).savedAt });
+      return json(200, store.get(id)!);
+    });
+  };
+  const A = await browser.newContext();
+  await nube(A, true);
+  const page = await A.newPage();
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await expect(page.getByTestId('tv-cloud-status')).toContainText('Todo guardado', { timeout: 20_000 });
+  const code = (await page.getByTestId('tv-cloud-code').textContent())!;
+  expect(code).toMatch(/^t90-[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
+
+  // El navegador borra todo (menos la cookie del servidor): al volver, la lista sigue ahí
+  await page.evaluate(async () => {
+    localStorage.clear();
+    await new Promise((r) => {
+      const d = indexedDB.deleteDatabase('tele90');
+      d.onsuccess = d.onerror = d.onblocked = r;
+    });
+  });
+  await page.reload();
+  await expect(page.getByTestId('tv-channels').locator('.tv-ch')).toHaveCount(3, { timeout: 20_000 });
+
+  // Otro navegador, con el enlace de la nube
+  const B = await browser.newContext();
+  await nube(B, false);
+  const other = await B.newPage();
+  await other.goto(`/#/tv/nube/${code}`);
+  await expect(other.getByTestId('tv-cloud-status')).toContainText('Listo', { timeout: 20_000 });
+  await other.getByTestId('tv-tab-tele').click();
+  await expect(other.getByTestId('tv-channels').locator('.tv-ch')).toHaveCount(3);
+  await A.close();
+  await B.close();
+});
+
+test('TV: canales de repuesto: si el canal se cae, salta solo al repuesto', async ({ page, context }) => {
+  // TV Uno está caído; TV Dos funciona
+  await context.route('https://tv.example.org/canal-uno.webm', (r) => r.fulfill({ status: 404, body: 'no' }));
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await page.getByRole('button', { name: 'Ver canales' }).click();
+  // Sintonizar TV Dos y volver a TV Uno para ponerle repuesto
+  const channels = page.getByTestId('tv-channels').locator('.tv-ch');
+  await channels.nth(1).locator('.tv-ch-main').click();
+  await channels.nth(0).locator('.tv-ch-main').click();
+  const spares = page.getByTestId('tv-spares');
+  await spares.getByTestId('tv-spares-add').click();
+  await spares.getByTestId('tv-spare-search').fill('dos');
+  await spares.getByRole('button', { name: /TV Dos/ }).click();
+  await expect(spares.locator('.tv-spare-list li')).toHaveCount(1);
+  // Recargar el canal: falla y entra el repuesto
+  await page.getByTestId('tv-reload').click();
+  await expect(page.getByTestId('tv-spare-badge')).toContainText('probando el repuesto 1, TV Dos', { timeout: 15_000 });
+  await expect(page.getByTestId('video')).toHaveJSProperty('currentSrc', 'https://tv.example.org/canal-dos.webm');
+  await expect(spares.locator('.tv-spare-list li[data-on]')).toHaveCount(1);
+  // Se guarda: tras recargar la página sigue ahí
+  await page.reload();
+  await expect(page.getByTestId('tv-spares').locator('.tv-spare-list li')).toHaveCount(1);
+});

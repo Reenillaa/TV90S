@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { Header } from './components/Header';
 import { useReducedMotion, withViewTransition } from './lib/env';
 import { useMotion } from './lib/motion';
+import { startCloud } from './lib/cloud';
 import { hrefFor, parseHash, type Route } from './lib/router';
 import { useStore } from './lib/store';
 import type { Match, Sport } from './lib/types';
@@ -41,6 +42,9 @@ const writeSession = (k: string, v: unknown) => {
 export default function App() {
   const reduced = useReducedMotion();
   useMotion(reduced);
+  useEffect(() => {
+    startCloud();
+  }, []);
   const { matches, ready } = useStore();
   const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
   const [lastSport, setLastSport] = useState<Sport>(() => (route.name === 'home' || route.name === 'standings' || route.name === 'map' ? route.sport : 'nfl'));
@@ -143,7 +147,7 @@ export default function App() {
         />
       )}
       {route.name === 'catalog' && <CatalogPage tab={route.tab} />}
-      {route.name === 'tv' && <TvPage />}
+      {route.name === 'tv' && <TvPage join={route.join} />}
       {route.name === 'calendar' && <CalendarPage sport={route.sport} month={route.month} onOpen={(m) => openMatch(m, null, 'calendar')} />}
       {route.name === 'teams' && <TeamsPage sport={route.sport} onOpen={(m) => openMatch(m, null, 'teams')} />}
     </>

@@ -267,10 +267,20 @@ export function createBallScene(canvas: HTMLCanvasElement, initial: Sport, onFir
   let frame = 0;
   let introStart = performance.now();
   let first = true;
-  const SWAP_MS = 820;
-  const INTRO_MS = 1300;
+  const SWAP_MS = 1100;
+  const INTRO_MS = 1700;
 
   const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+  /** Bote: cae, rebota dos veces cada vez más bajo y se queda quieto. */
+  const bounce = (t: number) => {
+    const n = 7.5625;
+    const d = 2.75;
+    if (t < 1 / d) return n * t * t;
+    if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
+    if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
+    return n * (t -= 2.625 / d) * t + 0.984375;
+  };
   const easeOutBack = (t: number) => {
     const c1 = 1.5;
     const c3 = c1 + 1;
@@ -290,6 +300,8 @@ export function createBallScene(canvas: HTMLCanvasElement, initial: Sport, onFir
   function render(now: number) {
     frame = 0;
     let animating = false;
+    // La caída empieza en el primer fotograma que se ve (compilar los shaders puede tardar)
+    if (first) introStart = now;
     const intro = Math.min(1, (now - introStart) / INTRO_MS);
     if (intro < 1) animating = true;
     const swap = from ? Math.min(1, (now - swapStart) / SWAP_MS) : 1;
@@ -299,26 +311,42 @@ export function createBallScene(canvas: HTMLCanvasElement, initial: Sport, onFir
     pointer.lerp(pointerTarget, 0.12);
     if (pointer.distanceTo(pointerTarget) > 0.002) animating = true;
 
+    // Entrada: cae desde arriba girando, bota y se asienta (con un pequeño aplastamiento al tocar suelo)
+    const drop = 1 - bounce(intro);
+    const introY = drop * 1.9;
+    const introSpin = (1 - easeOutCubic(intro)) * -7;
+    const introScale = 0.55 + 0.45 * easeOutBack(Math.min(1, intro * 1.4));
+    const impact = intro < 1 ? Math.max(0, 1 - Math.abs(bounce(intro) - 1) * 18) : 0;
+
     for (const s of ['nfl', 'futbol'] as Sport[]) {
       const sp = spinners[s];
       let scale = 0;
       let extra = 0;
+      let dx = 0;
+      let dy = 0;
       if (s === sport) {
-        const t = from ? easeOutBack(Math.max(0, (swap - 0.25) / 0.75)) : 1;
-        scale = t;
-        extra = (1 - t) * -2.2;
+        // El nuevo entra rodando desde la derecha y bota
+        const t = from ? Math.max(0, (swap - 0.18) / 0.82) : 1;
+        scale = from ? easeOutBack(Math.min(1, t * 1.25)) : 1;
+        extra = from ? (1 - easeOutCubic(t)) * 6 : 0;
+        dx = from ? (1 - easeOutCubic(t)) * 1.7 : 0;
+        dy = from ? (1 - bounce(t)) * 0.9 : 0;
       } else if (s === from) {
-        const t = easeInOut(Math.min(1, swap / 0.55));
+        // El que se va sale disparado hacia la izquierda girando
+        const t = easeInOut(Math.min(1, swap / 0.6));
         scale = 1 - t;
-        extra = t * 2.4;
+        extra = t * -5;
+        dx = t * -1.9;
+        dy = t * -0.35;
       }
       sp.visible = scale > 0.001;
-      const introSpin = (1 - easeInOut(intro)) * -2.6;
-      sp.scale.setScalar(Math.max(0.0001, scale) * (0.92 + 0.08 * easeInOut(intro)));
+      const sq = s === sport && !from ? impact * 0.12 : 0;
+      const k = Math.max(0.0001, scale) * introScale;
+      sp.scale.set(k * (1 + sq), k * (1 - sq), k * (1 + sq));
       sp.rotation.y = progress * 2.2 + introSpin + extra + pointer.x * 0.25;
       sp.rotation.x = progress * 0.5 + pointer.y * 0.18;
-      sp.rotation.z = progress * -0.25;
-      sp.position.y = progress * 0.2;
+      sp.rotation.z = progress * -0.25 + (s === sport ? introSpin * 0.15 : 0);
+      sp.position.set(dx, progress * 0.2 + introY + dy, 0);
     }
     renderer.render(scene, camera);
     if (first) {

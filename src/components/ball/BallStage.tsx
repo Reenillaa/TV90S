@@ -15,7 +15,8 @@ export function BallStage({ sport, reduced, heroRef }: { sport: Sport; reduced: 
   const sceneRef = useRef<BallScene | null>(null);
   const sportRef = useRef(sport);
   sportRef.current = sport;
-  const [mode, setMode] = useState<'static' | '3d'>('static');
+  // pending: esperando al 3D (no se enseña nada para que no salte de un balón a otro)
+  const [mode, setMode] = useState<'pending' | 'static' | '3d'>(() => (reduced || !hasWebGL() ? 'static' : 'pending'));
 
   // Parallax ligado al scroll nativo (sin secuestrar la rueda ni el gesto).
   useEffect(() => {
@@ -43,15 +44,20 @@ export function BallStage({ sport, reduced, heroRef }: { sport: Sport; reduced: 
 
   // Carga diferida del 3D.
   useEffect(() => {
-    if (reduced || !hasWebGL()) return;
+    if (reduced || !hasWebGL()) {
+      setMode('static');
+      return;
+    }
     let cancelled = false;
+    // Si el 3D tarda, entra el balón dibujado (con su animación) y el 3D ya no lo sustituye de golpe
+    const fallback = window.setTimeout(() => !cancelled && setMode((m) => (m === 'pending' ? 'static' : m)), 1800);
     let scene: BallScene | null = null;
     const canvas = canvasRef.current!;
     const start = () => {
       import('./ballScene')
         .then(({ createBallScene }) => {
           if (cancelled) return;
-          scene = createBallScene(canvas, sportRef.current, () => !cancelled && setMode('3d'));
+          scene = createBallScene(canvas, sportRef.current, () => !cancelled && setMode((m) => (m === 'pending' ? '3d' : m)));
           sceneRef.current = scene;
           scene.setProgress(Math.min(1, Math.max(0, window.scrollY / 520)));
         })
@@ -78,6 +84,7 @@ export function BallStage({ sport, reduced, heroRef }: { sport: Sport; reduced: 
 
     return () => {
       cancelled = true;
+      clearTimeout(fallback);
       if (hasIdle) w.cancelIdleCallback?.(handle);
       else clearTimeout(handle);
       canvas.removeEventListener('webglcontextlost', onLost);
@@ -86,7 +93,7 @@ export function BallStage({ sport, reduced, heroRef }: { sport: Sport; reduced: 
       io.disconnect();
       scene?.dispose();
       sceneRef.current = null;
-      setMode('static');
+      setMode('pending');
     };
   }, [reduced]);
 
@@ -95,7 +102,9 @@ export function BallStage({ sport, reduced, heroRef }: { sport: Sport; reduced: 
   }, [sport]);
 
   return (
-    <div className="ball-stage" ref={stageRef} data-mode={mode} data-testid="ball-stage">
+    <div className="ball-stage" ref={stageRef} data-mode={mode} data-sport={sport} data-testid="ball-stage">
+      <span className="ball-glow" aria-hidden="true" />
+      <span className="ball-ring" key={`${mode}-${sport}`} aria-hidden="true" />
       <img src={`${BASE}balls/nfl.svg`} alt="" data-active={sport === 'nfl'} width={400} height={344} decoding="async" />
       <img src={`${BASE}balls/futbol.svg`} alt="" data-active={sport === 'futbol'} width={400} height={344} decoding="async" />
       <canvas ref={canvasRef} aria-hidden="true" />

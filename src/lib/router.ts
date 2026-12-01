@@ -8,7 +8,7 @@ export type Route =
   | { name: 'map'; sport: Sport; comp?: string }
   | { name: 'match'; id: string }
   | { name: 'catalog'; tab?: string }
-  | { name: 'tv' }
+  | { name: 'tv'; join?: string }
   | { name: 'calendar'; sport?: Sport; month?: string }
   | { name: 'teams'; sport?: Sport };
 
@@ -27,7 +27,7 @@ export function parseHash(hash: string): Route {
   const [head, a, b] = parts;
   if (head === 'partido' && a) return { name: 'match', id: a };
   if (head === 'catalogo') return { name: 'catalog', tab: a };
-  if (head === 'tv') return { name: 'tv' };
+  if (head === 'tv') return a === 'nube' && b ? { name: 'tv', join: b } : { name: 'tv' };
   if (head === 'calendario') return { name: 'calendar', sport: a === 'nfl' || a === 'futbol' ? a : undefined, month: /^\d{4}-\d{2}$/.test(b ?? '') ? b : undefined };
   if (head === 'equipos') return { name: 'teams', sport: a === 'nfl' || a === 'futbol' ? a : undefined };
   if (head === 'futbol') {
