@@ -19,6 +19,8 @@ export interface Channel {
   notes: string[];
   /** Emisión http: el navegador no la reproduce dentro de una web https. */
   insecure?: boolean;
+  /** Identificador para la guía de programación (tvg-id). */
+  tvgId?: string;
 }
 
 export interface Playlist {
@@ -27,7 +29,9 @@ export interface Playlist {
   url?: string;
   addedAt: string;
   channels: Channel[];
-  skipped: { http: number; invalid: number };
+  skipped: { http: number; invalid: number; other?: number };
+  /** Guía EPG que anuncia la propia lista (url-tvg). */
+  epgUrl?: string;
 }
 
 /** Protocolo de la página (las pruebas pueden simular https con __TELE90_PROTOCOL__). */
@@ -46,26 +50,43 @@ export function streamUrl(raw: string): string | null {
   }
 }
 
-const attr = (line: string, name: string) => line.match(new RegExp(`${name}="([^"]*)"`, 'i'))?.[1]?.trim();
+const attr = (line: string, name: string) => line.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`, 'i'))?.[1]?.trim();
 const clean = (t: string) => t.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 
-export function parseM3U(text: string, max = 5000): { channels: Channel[]; skipped: { http: number; invalid: number } } {
+export function parseM3U(text: string, max = 8000): { channels: Channel[]; skipped: { http: number; invalid: number; other: number }; epgUrl?: string } {
   const channels: Channel[] = [];
-  const skipped = { http: 0, invalid: 0 };
+  const skipped = { http: 0, invalid: 0, other: 0 };
   const seen = new Set<string>();
   let info: string | null = null;
-  for (const raw of text.split(/\r?\n/)) {
+  let group: string | undefined;
+  let epgUrl: string | undefined;
+  for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n|\r/)) {
     const line = raw.trim();
     if (!line) continue;
-    if (line.startsWith('#EXTINF')) {
+    if (/^#EXTM3U/i.test(line)) {
+      const tvg = (attr(line, 'url-tvg') ?? attr(line, 'x-tvg-url'))?.split(',')[0]?.trim();
+      if (tvg && streamUrl(tvg)) epgUrl = streamUrl(tvg) ?? undefined;
+      continue;
+    }
+    if (/^#EXTINF/i.test(line)) {
       info = line;
+      group = undefined;
+      continue;
+    }
+    if (/^#EXTGRP:/i.test(line)) {
+      group = line.slice(8).trim();
       continue;
     }
     if (line.startsWith('#')) continue;
-    if (!info) continue;
-    const url = line;
-    const meta = info;
+    // Listas sin #EXTINF: cada línea es una dirección y el nombre sale de ella
+    const meta = info ?? `#EXTINF:-1,${line.replace(/[?#].*$/, '').split('/').filter(Boolean).pop() ?? 'Canal'}`;
     info = null;
+    // Kodi añade cabeceras tras «|» (url|User-Agent=…): el navegador no puede usarlas
+    const url = line.split('|')[0].trim();
+    if (/^(rtmp|rtsp|udp|rtp|acestream|sop|mms|plugin):/i.test(url)) {
+      skipped.other++;
+      continue;
+    }
     const check = streamUrl(url);
     if (!check) {
       skipped.invalid++;
@@ -73,23 +94,25 @@ export function parseM3U(text: string, max = 5000): { channels: Channel[]; skipp
     }
     if (seen.has(check)) continue;
     seen.add(check);
-    // Nombre: lo que va tras la última coma; calidad «(720p)» y notas «[Geo-blocked]» aparte.
-    let name = clean(meta.slice(meta.lastIndexOf(',') + 1)).slice(0, 80);
+    // Nombre: lo que va tras la primera coma fuera de comillas; calidad «(720p)» y notas «[Geo-blocked]» aparte.
+    const afterAttrs = meta.replace(/"[^"]*"/g, (m) => m.replace(/,/g, '\u0001'));
+    let name = clean(meta.slice(afterAttrs.indexOf(',') + 1)).slice(0, 80);
     const quality = name.match(/\((\d{3,4}p)\)/)?.[1];
     const notes = [...name.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
     name = name.replace(/\(\d{3,4}p\)/g, '').replace(/\[[^\]]+\]/g, '').trim() || 'Canal';
     const logoRaw = attr(meta, 'tvg-logo');
     const logo = logoRaw && checkUrl(logoRaw).ok ? logoRaw : undefined;
-    const groups = (attr(meta, 'group-title') ?? '')
+    const groups = (attr(meta, 'group-title') ?? group ?? '')
       .split(';')
       .map((g) => clean(g).slice(0, 40))
       .filter(Boolean);
+    const tvgId = attr(meta, 'tvg-id') || attr(meta, 'tvg-name') || undefined;
     const insecure = check.startsWith('http://');
     if (insecure) skipped.http++;
-    channels.push({ id: 'c-' + hash(check), name, logo, groups: groups.length ? groups : ['Undefined'], url: check, quality, notes, insecure });
+    channels.push({ id: 'c-' + hash(check), name, logo, groups: groups.length ? groups : ['Undefined'], url: check, quality, notes, insecure, tvgId: tvgId?.slice(0, 80) });
     if (channels.length >= max) break;
   }
-  return { channels, skipped };
+  return { channels, skipped, epgUrl };
 }
 
 /** Categorías habituales de iptv-org en español. */
@@ -126,24 +149,7 @@ export const GROUP_ES: Record<string, string> = {
 };
 export const groupName = (g: string) => GROUP_ES[g] ?? g;
 
-export async function fetchPlaylist(url: string): Promise<string> {
-  const target = streamUrl(url);
-  if (!target) throw new Error('La dirección no es válida (solo http o https).');
-  if (target.startsWith('http://') && pageProtocol() === 'https:') {
-    throw new Error('Esta web va por https y el navegador bloquea las listas http. Abre la dirección, guarda el archivo y súbelo con «Desde archivo».');
-  }
-  let res: Response;
-  try {
-    res = await fetch(target, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
-  } catch {
-    throw new Error('No se pudo leer la lista desde el navegador (red o permisos CORS del servidor).');
-  }
-  if (!res.ok) throw new Error(`La lista respondió HTTP ${res.status}.`);
-  const text = await res.text();
-  if (text.length > 8_000_000) throw new Error('La lista supera 8 MB.');
-  if (!/#EXTM3U|#EXTINF/i.test(text.slice(0, 5000))) throw new Error('Eso no parece una lista M3U.');
-  return text;
-}
+export const looksM3U = (start: string) => /#EXTM3U|#EXTINF/i.test(start) || /^\s*https?:\/\/\S+\s*$/m.test(start);
 
 export function useTv() {
   const [lists, setLists] = useState<Playlist[]>([]);
@@ -162,9 +168,9 @@ export function useTv() {
   }, []);
   const addList = useCallback(
     (name: string, text: string, url?: string): Playlist => {
-      const { channels, skipped } = parseM3U(text);
+      const { channels, skipped, epgUrl } = parseM3U(text);
       const id = 'l-' + hash(url ?? name + text.length);
-      const pl: Playlist = { id, name: clean(name).slice(0, 60) || 'Mi lista', url, addedAt: new Date().toISOString(), channels, skipped };
+      const pl: Playlist = { id, name: clean(name).slice(0, 60) || 'Mi lista', url, addedAt: new Date().toISOString(), channels, skipped, epgUrl };
       setLists((prev) => {
         const next = [...prev.filter((p) => p.id !== id), pl];
         dbSet('tv-lists', next);

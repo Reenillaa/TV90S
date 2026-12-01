@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { IconExternal, IconStar, IconTv, IconUpload } from '../components/icons';
 import { Player } from '../components/Player';
-import { externalOpeners, fetchPlaylist, groupName, playableHere, singleM3U, useTv, type Channel } from '../lib/iptv';
+import { fmtHour, looksXmltv, nowNext, openText, useGuides, type Guide, type Prog } from '../lib/epg';
+import { externalOpeners, groupName, looksM3U, playableHere, singleM3U, useTv, type Channel, type Playlist } from '../lib/iptv';
 import { useStore } from '../lib/store';
 import type { PlaybackState, Source } from '../lib/types';
 import { guessFormat } from '../lib/url';
@@ -76,67 +77,146 @@ function OpenOutside({ channel }: { channel: Channel }) {
   );
 }
 
-function AddList({ onAdd }: { onAdd: (name: string, text: string, url?: string) => void }) {
+type Ingest = { kind: 'list'; list: Playlist } | { kind: 'guide'; guide: Guide };
+
+const MB = (n: number) => `${(n / 1_000_000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB`;
+
+function AddList({
+  onList,
+  onGuide,
+  status,
+}: {
+  onList: (name: string, text: string, url?: string) => Playlist;
+  onGuide: (src: string | File, name: string, progress: (p: { bytes: number }) => void, chunks: AsyncIterable<string>) => Promise<Guide>;
+  status?: (r: Ingest) => string;
+}) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const load = async (n: string, u: string) => {
-    setBusy(true);
+
+  /** Lee una dirección o archivo y decide si es una lista M3U o una guía XMLTV. */
+  const ingest = async (src: string | File, label: string) => {
+    setBusy('Leyendo…');
     setMsg(null);
     try {
-      onAdd(n, await fetchPlaylist(u), u);
+      const it = await openText(src);
+      const buffered: string[] = [];
+      let head = '';
+      while (head.length < 4096) {
+        const r = await it.next();
+        if (r.done) break;
+        buffered.push(r.value);
+        head += r.value;
+      }
+      const replay = (async function* () {
+        yield* buffered;
+        yield* it;
+      })();
+      let result: Ingest;
+      if (looksXmltv(head)) {
+        const guide = await onGuide(src, label, (p) => setBusy(`Guía: ${MB(p.bytes)} leídos…`), replay);
+        result = { kind: 'guide', guide };
+      } else if (looksM3U(head)) {
+        let text = '';
+        for await (const c of replay) {
+          text += c;
+          if (text.length > 40_000_000) throw new Error('La lista supera 40 MB.');
+        }
+        result = { kind: 'list', list: onList(label, text, typeof src === 'string' ? src : undefined) };
+      } else {
+        throw new Error('Eso no parece una lista M3U ni una guía de programación XMLTV.');
+      }
       setUrl('');
       setName('');
+      setMsg({ ok: true, text: status?.(result) ?? 'Hecho.' });
     } catch (e) {
-      setMsg((e as Error).message);
+      setMsg({ ok: false, text: (e as Error).message });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
   return (
     <section className="panel tv-add" aria-labelledby="tv-add-titulo">
-      <h2 id="tv-add-titulo">Añadir canales</h2>
+      <h2 id="tv-add-titulo">Añadir canales o guía</h2>
       <p>
-        Listas M3U (el formato de VLC o Kodi), por dirección o desde un archivo. Los canales https se ven aquí dentro; los http, que el navegador bloquea en una web
-        segura, se abren en VLC o en otra pestaña.
+        Listas M3U (el formato de VLC o Kodi) o guías de programación XMLTV (.xml o .xml.gz), por dirección o desde un archivo. La guía se lee a trozos, así que da igual que
+        pese mucho: se queda con lo que echan desde hace un rato hasta pasado mañana.
       </p>
       <form
         className="tv-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (url.trim()) load(name.trim() || 'Mi lista', url.trim());
+          const u = url.trim();
+          if (u) ingest(u, name.trim() || (looksGuideUrl(u) ? '' : 'Mi lista'));
         }}
       >
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre de la lista" maxLength={60} aria-label="Nombre de la lista" />
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Dirección de la lista (.m3u)" inputMode="url" spellCheck={false} aria-label="Dirección de la lista" data-testid="tv-url" />
-        <button type="submit" className="small-btn primary" disabled={busy || !url.trim()}>
-          {busy ? 'Leyendo…' : 'Añadir lista'}
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre (opcional)" maxLength={60} aria-label="Nombre de la lista" />
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Dirección (.m3u, .xml, .xml.gz)" inputMode="url" spellCheck={false} aria-label="Dirección de la lista" data-testid="tv-url" />
+        <button type="submit" className="small-btn primary" disabled={!!busy || !url.trim()}>
+          {busy ?? 'Añadir lista'}
         </button>
         <input
           ref={fileRef}
           type="file"
-          accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain"
+          accept=".m3u,.m3u8,.txt,.xml,.gz,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain,text/xml,application/xml,application/gzip"
           className="sr-only"
+          data-testid="tv-file"
           onChange={async (e) => {
             const f = e.target.files?.[0];
-            if (!f) return;
-            if (f.size > 8_000_000) return setMsg('El archivo supera 8 MB.');
-            const text = await f.text();
-            if (!/#EXTM3U|#EXTINF/i.test(text.slice(0, 5000))) return setMsg('Eso no parece una lista M3U.');
-            onAdd(name.trim() || f.name.replace(/\.m3u8?$/i, ''), text);
             e.target.value = '';
+            if (f) await ingest(f, name.trim() || f.name.replace(/\.(m3u8?|txt|xml|gz)$/gi, ''));
           }}
         />
-        <button type="button" className="small-btn" onClick={() => fileRef.current?.click()}>
+        <button type="button" className="small-btn" disabled={!!busy} onClick={() => fileRef.current?.click()}>
           <IconUpload width={14} height={14} /> Desde archivo
         </button>
       </form>
       {msg && (
-        <p className="field-error" role="alert">
-          {msg}
+        <p className={msg.ok ? 'field-ok' : 'field-error'} role={msg.ok ? 'status' : 'alert'}>
+          {msg.text}
         </p>
+      )}
+    </section>
+  );
+}
+
+const looksGuideUrl = (u: string) => /\.xml(\.gz)?(\?|$)|epg|guia|guide/i.test(u);
+
+/** Lo que echan ahora y después en el canal sintonizado. */
+function EpgNow({ progs, now }: { progs: Prog[] | undefined; now: number }) {
+  const { now: cur, next, later } = nowNext(progs, now);
+  if (!progs) return null;
+  if (!cur && !next) return <p className="note">La guía de este canal no tiene programas para estas horas.</p>;
+  const pct = cur ? Math.min(100, Math.max(0, ((now - cur.s) / (cur.e - cur.s)) * 100)) : 0;
+  return (
+    <section className="tv-epg" aria-label="Programación" data-testid="tv-epg">
+      {cur && (
+        <div className="tv-epg-now">
+          <span className="tv-epg-tag">Ahora</span>
+          <div>
+            <strong>{cur.t}</strong>
+            <span className="tv-epg-time num">
+              {fmtHour(cur.s)} – {fmtHour(cur.e)}
+              {cur.c ? ` · ${cur.c}` : ''} · quedan {Math.max(1, Math.round((cur.e - now) / 60_000))} min
+            </span>
+            <span className="tv-epg-bar" aria-hidden="true">
+              <span style={{ width: `${pct}%` }} />
+            </span>
+            {cur.d && <p>{cur.d}</p>}
+          </div>
+        </div>
+      )}
+      {next && (
+        <ol className="tv-epg-next">
+          {[next, ...later].map((p) => (
+            <li key={p.s}>
+              <span className="num">{fmtHour(p.s)}</span>
+              <span>{p.t}</span>
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );
@@ -145,6 +225,7 @@ function AddList({ onAdd }: { onAdd: (name: string, text: string, url?: string) 
 export function TvPage() {
   const { online } = useStore();
   const { lists, favs, ready, addList, removeList, toggleFav } = useTv();
+  const epg = useGuides();
   const last = useMemo(readLast, []);
   const [listId, setListId] = useState<string | undefined>(last.list);
   const [channelId, setChannelId] = useState<string | undefined>(last.channel);
@@ -158,6 +239,11 @@ export function TvPage() {
   useEffect(() => {
     if (list && list.id !== listId) setListId(list.id);
   }, [list, listId]);
+  // Al cambiar de lista, la categoría elegida puede no existir en la nueva
+  useEffect(() => {
+    setGroup('todos');
+    setQuery('');
+  }, [list?.id]);
 
   const groups = useMemo(() => {
     const count = new Map<string, number>();
@@ -165,12 +251,14 @@ export function TvPage() {
     return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g);
   }, [list]);
 
+  const activeGroup = group === 'todos' || group === 'favoritos' || groups.includes(group) ? group : 'todos';
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (list?.channels ?? []).filter(
-      (c) => (group === 'todos' || (group === 'favoritos' ? favs.includes(c.id) : c.groups.includes(group))) && (!q || c.name.toLowerCase().includes(q)),
+      (c) => (activeGroup === 'todos' || (activeGroup === 'favoritos' ? favs.includes(c.id) : c.groups.includes(activeGroup))) && (!q || c.name.toLowerCase().includes(q)),
     );
-  }, [list, group, query, favs]);
+  }, [list, activeGroup, query, favs]);
+  const withGuide = useMemo(() => (list ? list.channels.filter((c) => epg.find(c)).length : 0), [list, epg.find]);
 
   const current: Channel | undefined = list?.channels.find((c) => c.id === channelId);
   const index = current ? visible.findIndex((c) => c.id === current.id) : -1;
@@ -255,6 +343,7 @@ export function TvPage() {
                   </button>
                 </div>
               </div>
+              {current && <EpgNow key={current.id} progs={epg.find(current)} now={epg.now} />}
               <p className="note">Algunos canales no se dejan ver desde una web (permisos del servidor, región o formato). Si uno falla, pasa al siguiente.</p>
             </div>
 
@@ -271,7 +360,7 @@ export function TvPage() {
               <input className="tv-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar canal" aria-label="Buscar canal" data-testid="tv-search" />
               <div className="tv-groups">
                 {['todos', 'favoritos', ...groups].map((g) => (
-                  <button key={g} type="button" className="chip" aria-pressed={group === g} onClick={() => setGroup(g)}>
+                  <button key={g} type="button" className="chip" aria-pressed={activeGroup === g} onClick={() => setGroup(g)}>
                     {g === 'todos' ? 'Todos' : g === 'favoritos' ? (
                       <>
                         <IconStar filled /> Favoritos
@@ -284,11 +373,12 @@ export function TvPage() {
               </div>
               <div className="tv-channels" ref={listRef} data-testid="tv-channels">
                 {visible.length === 0 ? (
-                  <p className="agenda-empty">{group === 'favoritos' ? 'Marca canales con la estrella para tenerlos aquí.' : 'Ningún canal coincide.'}</p>
+                  <p className="agenda-empty">{activeGroup === 'favoritos' ? 'Marca canales con la estrella para tenerlos aquí.' : 'Ningún canal coincide.'}</p>
                 ) : (
                   visible.map((c) => {
                     const n = list.channels.indexOf(c) + 1;
                     const st = states[c.id];
+                    const on = nowNext(epg.find(c), epg.now).now;
                     return (
                       <div key={c.id} className="tv-ch" data-channel={c.id} data-on={c.id === current?.id || undefined} data-failed={st?.kind === 'error' || undefined} data-outside={!playableHere(c) || undefined}>
                         <button type="button" className="tv-ch-main" onClick={() => tune(c)} aria-current={c.id === current?.id ? 'true' : undefined}>
@@ -302,6 +392,11 @@ export function TvPage() {
                               {!playableHere(c) ? ', se abre fuera (http)' : ''}
                               {st?.kind === 'error' ? ', no disponible' : ''}
                             </span>
+                            {on && (
+                              <span className="tv-ch-epg">
+                                <b>Ahora</b> {on.t}
+                              </span>
+                            )}
                           </span>
                         </button>
                         <button type="button" className="follow" aria-pressed={favs.includes(c.id)} onClick={() => toggleFav(c.id)} aria-label={favs.includes(c.id) ? `Quitar ${c.name} de favoritos` : `Añadir ${c.name} a favoritos`}>
@@ -317,10 +412,28 @@ export function TvPage() {
         ) : null}
 
         <AddList
-          onAdd={(name, text, url) => {
+          onList={(name, text, url) => {
             const pl = addList(name, text, url);
             setListId(pl.id);
             setGroup('todos');
+            return pl;
+          }}
+          onGuide={(src, name, progress, chunks) => epg.load(src, name, progress, chunks)}
+          status={(r) => {
+            if (r.kind === 'list') {
+              const l = r.list;
+              if (!l.channels.length) {
+                const why = [l.skipped.other ? `${l.skipped.other} son de un tipo que el navegador no reproduce (rtmp, acestream…)` : '', l.skipped.invalid ? `${l.skipped.invalid} tienen direcciones rotas` : '']
+                  .filter(Boolean)
+                  .join(' y ');
+                return `La lista «${l.name}» se ha leído pero no trae ningún canal que se pueda usar${why ? `: ${why}` : ''}.`;
+              }
+              return `Lista «${l.name}» añadida: ${l.channels.length} canales.${l.epgUrl ? ' Trae su propia guía de programación: la tienes en «Tus listas».' : ''}`;
+            }
+            const g = r.guide;
+            const n = Object.keys(g.progs).length;
+            const total = Object.values(g.progs).reduce((a, p) => a + p.length, 0);
+            return `Guía «${g.name}» cargada: ${total.toLocaleString('es-ES')} programas de ${n} canales para hoy y mañana. Los canales de tus listas que coincidan por nombre o tvg-id ya la muestran.`;
           }}
         />
 
@@ -336,10 +449,49 @@ export function TvPage() {
                       {l.channels.length} canales.
                       {l.skipped.http ? ` ${l.skipped.http} van por http y se abren fuera de la web.` : ''}
                       {l.skipped.invalid ? ` ${l.skipped.invalid} con direcciones no válidas.` : ''}
+                      {l.skipped.other ? ` ${l.skipped.other} de tipo rtmp, acestream u otros que el navegador no reproduce.` : ''}
                     </div>
                   </div>
                   <div className="btns">
+                    {l.epgUrl && !epg.guides.some((g) => g.url === l.epgUrl) && (
+                      <button type="button" className="small-btn" disabled={!!epg.busy} onClick={() => epg.load(l.epgUrl!, `Guía de ${l.name}`).catch(() => undefined)}>
+                        Cargar su guía
+                      </button>
+                    )}
                     <button type="button" className="small-btn" onClick={() => removeList(l.id)}>
+                      Quitar
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {epg.guides.length > 0 && (
+          <section className="panel" data-testid="tv-guides">
+            <h2>Guías de programación</h2>
+            {list && (
+              <p className="sub">
+                {withGuide} de {list.channels.length} canales de «{list.name}» tienen guía.
+              </p>
+            )}
+            <ul className="list-plain">
+              {epg.guides.map((g) => (
+                <li key={g.id} className="card-row">
+                  <div>
+                    <strong>{g.name}</strong>
+                    <div className="sub">
+                      {Object.keys(g.progs).length} canales, {Object.values(g.progs).reduce((a, p) => a + p.length, 0).toLocaleString('es-ES')} programas. Actualizada{' '}
+                      {new Date(g.updatedAt).toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.
+                    </div>
+                  </div>
+                  <div className="btns">
+                    {g.url && (
+                      <button type="button" className="small-btn" disabled={!!epg.busy} onClick={() => epg.load(g.url!, g.name).catch(() => undefined)}>
+                        {epg.busy === g.name ? 'Actualizando…' : 'Actualizar'}
+                      </button>
+                    )}
+                    <button type="button" className="small-btn" onClick={() => epg.remove(g.id)}>
                       Quitar
                     </button>
                   </div>

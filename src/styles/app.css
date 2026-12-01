@@ -4618,3 +4618,120 @@ legend {
   outline: 2px dashed var(--line-strong);
   outline-offset: 2px;
 }
+
+/* Guía de programación (EPG) */
+.field-ok {
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  border-left: 3px solid var(--amber);
+  padding-left: 8px;
+}
+.tv-ch-name .tv-ch-epg {
+  color: var(--ink-2);
+}
+.tv-ch-epg b {
+  color: var(--amber);
+  font-weight: 700;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-right: 4px;
+}
+.tv-epg {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(135deg, rgb(255 176 0 / 0.08), transparent 45%), var(--surface-1);
+}
+@media (max-width: 640px) {
+  .tv-epg {
+    grid-template-columns: 1fr;
+  }
+}
+.tv-epg-now {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.tv-epg-tag {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--amber);
+  color: var(--carbon);
+  box-shadow: 0 0 14px var(--amber-glow);
+}
+.tv-epg-now strong {
+  display: block;
+  font-size: 1.02rem;
+  line-height: 1.25;
+}
+.tv-epg-time {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+.tv-epg-bar {
+  display: block;
+  height: 4px;
+  margin: 8px 0 6px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.1);
+  overflow: hidden;
+}
+.tv-epg-bar span {
+  display: block;
+  height: 100%;
+  background: var(--amber);
+  border-radius: inherit;
+  transition: width 1s;
+}
+.tv-epg-now p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tv-epg-next {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  font-size: 0.85rem;
+}
+@media (max-width: 640px) {
+  .tv-epg-next {
+    padding: 10px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+.tv-epg-next li {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 1fr);
+  gap: 8px;
+}
+.tv-epg-next li span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-epg-next .num {
+  color: var(--amber);
+  font-weight: 700;
+}
