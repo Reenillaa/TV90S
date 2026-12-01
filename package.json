@@ -12,7 +12,8 @@
     "test": "playwright test --trace off",
     "screens": "node scripts/screenshots.mjs",
     "zip:hostinger": "npm run build:hostinger && mkdir -p releases && cd dist && zip -qr ../releases/tele90-hostinger-$(date +%Y%m%d-%H%M).zip . -x '*.map'",
-    "assets": "node scripts/make-assets.mjs"
+    "assets": "node scripts/make-assets.mjs",
+    "servir-red": "npm run build:hostinger && vite preview --host 0.0.0.0 --port 4173 --strictPort"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.0",

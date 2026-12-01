@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { IconStar, IconTv, IconUpload } from '../components/icons';
+import { IconExternal, IconStar, IconTv, IconUpload } from '../components/icons';
 import { Player } from '../components/Player';
-import { BRAZIL_PUBLIC, fetchPlaylist, groupName, useTv, type Channel } from '../lib/iptv';
+import { externalOpeners, fetchPlaylist, groupName, playableHere, singleM3U, useTv, type Channel } from '../lib/iptv';
 import { useStore } from '../lib/store';
 import type { PlaybackState, Source } from '../lib/types';
 import { guessFormat } from '../lib/url';
@@ -15,7 +15,68 @@ const readLast = (): { list?: string; channel?: string } => {
   }
 };
 
-function AddList({ onAdd, hasBrazil }: { onAdd: (name: string, text: string, url?: string) => void; hasBrazil: boolean }) {
+/** Panel para emisiones http: el navegador no las reproduce dentro de una web https. */
+function OpenOutside({ channel }: { channel: Channel }) {
+  const { vlc, android, ios } = externalOpeners(channel);
+  const [copied, setCopied] = useState(false);
+  const download = () => {
+    const blob = new Blob([singleM3U(channel)], { type: 'audio/x-mpegurl' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${channel.name.replace(/[^\w\- ]+/g, '').trim() || 'canal'}.m3u`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <div className="player-shell">
+      <div className="player-frame">
+        <div className="player-overlay" data-testid="tv-outside">
+          <div className="inner">
+            <IconExternal className="icon" />
+            <h3>Este canal va por http</h3>
+            <p>El navegador no deja verlo dentro de una web https. Ábrelo fuera:</p>
+            <div className="actions">
+              {vlc && (
+                <a className="cta" href={vlc}>
+                  <IconTv />
+                  Abrir en VLC
+                </a>
+              )}
+              {!android && !ios && (
+                <button type="button" className="cta" onClick={download}>
+                  <IconTv />
+                  Descargar para VLC
+                </button>
+              )}
+              <a className="ghost" href={channel.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+                <IconExternal />
+                Abrir en otra pestaña
+              </a>
+              <button
+                type="button"
+                className="ghost"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(channel.url);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1600);
+                  } catch {
+                    /* sin portapapeles */
+                  }
+                }}
+              >
+                {copied ? 'Copiado' : 'Copiar enlace'}
+              </button>
+            </div>
+            <p className="note">Si abres Tele90 desde una dirección http (por ejemplo, en tu ordenador), estos canales se ven aquí dentro.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddList({ onAdd }: { onAdd: (name: string, text: string, url?: string) => void }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,19 +98,10 @@ function AddList({ onAdd, hasBrazil }: { onAdd: (name: string, text: string, url
   return (
     <section className="panel tv-add" aria-labelledby="tv-add-titulo">
       <h2 id="tv-add-titulo">Añadir canales</h2>
-      <p>Listas M3U (el formato de VLC o Kodi), por dirección https o desde un archivo. Solo se pueden ver las emisiones https; las demás se descartan.</p>
-      {!hasBrazil && (
-        <div className="tv-suggest">
-          <div>
-            <strong>Canales de Brasil</strong>
-            <span>Cadenas brasileñas que emiten en abierto por internet, recopiladas por el proyecto público iptv-org.</span>
-          </div>
-          <button type="button" className="cta" disabled={busy} onClick={() => load(BRAZIL_PUBLIC.name, BRAZIL_PUBLIC.url)} data-testid="tv-brazil">
-            <IconTv />
-            Añadir canales de Brasil
-          </button>
-        </div>
-      )}
+      <p>
+        Listas M3U (el formato de VLC o Kodi), por dirección o desde un archivo. Los canales https se ven aquí dentro; los http, que el navegador bloquea en una web
+        segura, se abren en VLC o en otra pestaña.
+      </p>
       <form
         className="tv-form"
         onSubmit={(e) => {
@@ -58,7 +110,7 @@ function AddList({ onAdd, hasBrazil }: { onAdd: (name: string, text: string, url
         }}
       >
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre de la lista" maxLength={60} aria-label="Nombre de la lista" />
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/lista.m3u" inputMode="url" spellCheck={false} aria-label="Dirección de la lista" data-testid="tv-url" />
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Dirección de la lista (.m3u)" inputMode="url" spellCheck={false} aria-label="Dirección de la lista" data-testid="tv-url" />
         <button type="submit" className="small-btn primary" disabled={busy || !url.trim()}>
           {busy ? 'Leyendo…' : 'Añadir lista'}
         </button>
@@ -171,6 +223,9 @@ export function TvPage() {
           <div className="tv-layout">
             <div className="tv-now" onKeyDown={onKey}>
               <div className="tv-set">
+                {current && !playableHere(current) ? (
+                  <OpenOutside key={current.id} channel={current} />
+                ) : (
                 <Player
                   source={source}
                   state={current ? states[current.id] : undefined}
@@ -182,6 +237,7 @@ export function TvPage() {
                   onRetry={() => setAttempt((a) => a + 1)}
                   labels={{ next: 'Siguiente canal', empty: 'Elige un canal de la guía.', noAlternative: 'No hay más canales en esta vista.' }}
                 />
+                )}
                 <div className="tv-controls">
                   <span className="tv-led num" aria-label={current ? `Canal ${number}` : 'Sin canal'} data-testid="tv-led">
                     CH {String(number).padStart(3, '0')}
@@ -234,7 +290,7 @@ export function TvPage() {
                     const n = list.channels.indexOf(c) + 1;
                     const st = states[c.id];
                     return (
-                      <div key={c.id} className="tv-ch" data-channel={c.id} data-on={c.id === current?.id || undefined} data-failed={st?.kind === 'error' || undefined}>
+                      <div key={c.id} className="tv-ch" data-channel={c.id} data-on={c.id === current?.id || undefined} data-failed={st?.kind === 'error' || undefined} data-outside={!playableHere(c) || undefined}>
                         <button type="button" className="tv-ch-main" onClick={() => tune(c)} aria-current={c.id === current?.id ? 'true' : undefined}>
                           <span className="tv-ch-num num">{String(n).padStart(3, '0')}</span>
                           <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
@@ -243,6 +299,7 @@ export function TvPage() {
                             <span>
                               {c.groups.map(groupName).join(', ')}
                               {c.quality ? `, ${c.quality}` : ''}
+                              {!playableHere(c) ? ', se abre fuera (http)' : ''}
                               {st?.kind === 'error' ? ', no disponible' : ''}
                             </span>
                           </span>
@@ -260,7 +317,6 @@ export function TvPage() {
         ) : null}
 
         <AddList
-          hasBrazil={lists.some((l) => l.url === BRAZIL_PUBLIC.url)}
           onAdd={(name, text, url) => {
             const pl = addList(name, text, url);
             setListId(pl.id);
@@ -278,7 +334,7 @@ export function TvPage() {
                     <strong>{l.name}</strong>
                     <div className="sub">
                       {l.channels.length} canales.
-                      {l.skipped.http ? ` ${l.skipped.http} descartados por ir sin https.` : ''}
+                      {l.skipped.http ? ` ${l.skipped.http} van por http y se abren fuera de la web.` : ''}
                       {l.skipped.invalid ? ` ${l.skipped.invalid} con direcciones no válidas.` : ''}
                     </div>
                   </div>

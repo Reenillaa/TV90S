@@ -1,7 +1,8 @@
 /**
  * Listas de canales en formato M3U (el estándar de VLC, Kodi…). Se leen desde una
- * dirección https o un archivo y se guardan en IndexedDB. Solo se admiten emisiones
- * https: un navegador no reproduce http dentro de una web segura.
+ * dirección o un archivo y se guardan en IndexedDB. Se admiten emisiones http y https;
+ * las http no se pueden reproducir dentro de una web https (contenido mixto) y se
+ * ofrecen para abrir en VLC o en otra pestaña.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { dbGet, dbSet } from './db';
@@ -16,6 +17,8 @@ export interface Channel {
   url: string;
   quality?: string;
   notes: string[];
+  /** Emisión http: el navegador no la reproduce dentro de una web https. */
+  insecure?: boolean;
 }
 
 export interface Playlist {
@@ -25,6 +28,22 @@ export interface Playlist {
   addedAt: string;
   channels: Channel[];
   skipped: { http: number; invalid: number };
+}
+
+/** Protocolo de la página (las pruebas pueden simular https con __TELE90_PROTOCOL__). */
+const pageProtocol = () => (globalThis as { __TELE90_PROTOCOL__?: string }).__TELE90_PROTOCOL__ ?? location.protocol;
+
+/** Dirección de emisión válida: solo http o https, sin esquemas ejecutables. */
+export function streamUrl(raw: string): string | null {
+  const v = raw.trim();
+  if (!v || v.length > 2048 || /[\u0000-\u001f\s]/.test(v)) return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
 }
 
 const attr = (line: string, name: string) => line.match(new RegExp(`${name}="([^"]*)"`, 'i'))?.[1]?.trim();
@@ -47,17 +66,13 @@ export function parseM3U(text: string, max = 5000): { channels: Channel[]; skipp
     const url = line;
     const meta = info;
     info = null;
-    if (/^http:\/\//i.test(url)) {
-      skipped.http++;
-      continue;
-    }
-    const check = checkUrl(url);
-    if (!check.ok) {
+    const check = streamUrl(url);
+    if (!check) {
       skipped.invalid++;
       continue;
     }
-    if (seen.has(check.url)) continue;
-    seen.add(check.url);
+    if (seen.has(check)) continue;
+    seen.add(check);
     // Nombre: lo que va tras la última coma; calidad «(720p)» y notas «[Geo-blocked]» aparte.
     let name = clean(meta.slice(meta.lastIndexOf(',') + 1)).slice(0, 80);
     const quality = name.match(/\((\d{3,4}p)\)/)?.[1];
@@ -69,7 +84,9 @@ export function parseM3U(text: string, max = 5000): { channels: Channel[]; skipp
       .split(';')
       .map((g) => clean(g).slice(0, 40))
       .filter(Boolean);
-    channels.push({ id: 'c-' + hash(check.url), name, logo, groups: groups.length ? groups : ['Undefined'], url: check.url, quality, notes });
+    const insecure = check.startsWith('http://');
+    if (insecure) skipped.http++;
+    channels.push({ id: 'c-' + hash(check), name, logo, groups: groups.length ? groups : ['Undefined'], url: check, quality, notes, insecure });
     if (channels.length >= max) break;
   }
   return { channels, skipped };
@@ -109,15 +126,15 @@ export const GROUP_ES: Record<string, string> = {
 };
 export const groupName = (g: string) => GROUP_ES[g] ?? g;
 
-/** Lista pública de canales de Brasil del proyecto iptv-org (solo emisiones públicas). */
-export const BRAZIL_PUBLIC = { name: 'Brasil (iptv-org)', url: 'https://iptv-org.github.io/iptv/countries/br.m3u' };
-
 export async function fetchPlaylist(url: string): Promise<string> {
-  const check = checkUrl(url);
-  if (!check.ok) throw new Error(check.reason);
+  const target = streamUrl(url);
+  if (!target) throw new Error('La dirección no es válida (solo http o https).');
+  if (target.startsWith('http://') && pageProtocol() === 'https:') {
+    throw new Error('Esta web va por https y el navegador bloquea las listas http. Abre la dirección, guarda el archivo y súbelo con «Desde archivo».');
+  }
   let res: Response;
   try {
-    res = await fetch(check.url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    res = await fetch(target, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
   } catch {
     throw new Error('No se pudo leer la lista desde el navegador (red o permisos CORS del servidor).');
   }
@@ -166,4 +183,23 @@ export function useTv() {
     });
   }, []);
   return { lists, favs, ready, addList, removeList, toggleFav };
+}
+
+/** ¿Se puede reproducir dentro de la app? Las http solo si la propia app va por http. */
+export const playableHere = (c: Channel) => !c.insecure || pageProtocol() === 'http:';
+
+/** Enlaces para abrir una emisión fuera del navegador. */
+export function externalOpeners(c: Channel) {
+  const ua = navigator.userAgent;
+  const android = /Android/i.test(ua);
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const u = new URL(c.url);
+  const vlcAndroid = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(':', '')};type=video/*;package=org.videolan.vlc;S.title=${encodeURIComponent(c.name)};end`;
+  const vlcIos = `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(c.url)}`;
+  return { android, ios, vlc: android ? vlcAndroid : ios ? vlcIos : null };
+}
+
+/** Lista M3U de un solo canal, para abrirla con VLC en el ordenador. */
+export function singleM3U(c: Channel) {
+  return `#EXTM3U\n#EXTINF:-1,${c.name.replace(/[\r\n,]/g, ' ')}\n${c.url}\n`;
 }

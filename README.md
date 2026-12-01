@@ -30,6 +30,7 @@ npm run zip:hostinger    # lo anterior empaquetado en releases/tele90-hostinger-
 npm test                 # Playwright (escritorio y móvil, compila los dos destinos)
 npm run screens          # capturas en docs/screenshots (con `vite preview --port 4182` activo)
 npm run assets           # regenera balones SVG e iconos PWA
+npm run servir-red       # sirve la app por http en tu red local (canales http dentro)
 ```
 
 Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refrescar una ficha funciona en cualquier hosting estático.
@@ -103,10 +104,11 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 
 ## Tele90 TV (listas de canales)
 
-- Botón **TV** en la cabecera. Admite listas M3U, el formato estándar de VLC o Kodi, por dirección https o desde un archivo. Se guardan en IndexedDB.
-- Sugerencia de inicio: los canales de Brasil que emiten en abierto por internet, de la lista pública de [iptv-org](https://github.com/iptv-org/iptv) (`countries/br.m3u`).
+- Botón **TV** en la cabecera. Admite listas M3U (el formato de VLC o Kodi) por dirección o desde un archivo. Se guardan en IndexedDB.
 - Televisor con LED de canal y zapping (CH ▲ y CH ▼ o las flechas), guía con buscador, categorías traducidas y favoritos. La app recuerda el último canal.
-- Solo se pueden ver emisiones https (un navegador no reproduce http dentro de una web segura): las demás se descartan y se dice cuántas. Algunos canales tampoco se dejan ver desde una web por permisos del servidor (CORS), región o formato; en ese caso, «Siguiente canal».
+- **Canales http:** el navegador no reproduce vídeo http dentro de una página https (contenido mixto), y GitHub Pages sirve siempre por https. En la web publicada, esos canales se marcan en la guía y ofrecen *Abrir en VLC* (Android e iPhone), *Descargar para VLC* (ordenador), *Abrir en otra pestaña* y *Copiar enlace*. Las listas http por dirección tampoco se pueden leer desde https: se guardan como archivo y se suben con *Desde archivo*.
+- **Ver los canales http dentro de la app:** hay que abrir Tele90 por http. En tu ordenador, `npm run servir-red` compila y sirve la app en `http://localhost:4173` y en tu red local (`http://<ip-del-ordenador>:4173`, para el móvil). Por http la PWA no se instala ni funciona sin conexión (los navegadores lo exigen en https, salvo en localhost), y el navegador la marca como «No segura».
+- Algunos canales no se dejan ver desde una web por permisos del servidor (CORS), región o formato; en ese caso, *Siguiente canal*.
 - No hay acceso con usuario y contraseña de proveedores ni cruce automático con partidos.
 
 ## Animaciones
@@ -158,7 +160,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 69 de 69 (también 2 veces seguidas: 138 de 138) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 71 de 71 (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.

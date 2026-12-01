@@ -4614,3 +4614,7 @@ legend {
     grid-column: 1 / -1;
   }
 }
+.tv-ch[data-outside] .tv-ch-logo {
+  outline: 2px dashed var(--line-strong);
+  outline-offset: 2px;
+}
