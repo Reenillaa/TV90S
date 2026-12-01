@@ -1,0 +1,23 @@
+# Tele90 servido por http (sin certificado) en un subdominio propio de Hostinger.
+# Permite ver dentro de la app canales de TV que emiten por http.
+# Solo afecta a la carpeta de este subdominio. No fuerza HTTPS a propósito.
+
+Options -Indexes
+DirectoryIndex index.html
+
+AddType application/manifest+json .webmanifest
+AddType application/vnd.apple.mpegurl .m3u8
+AddType video/mp2t .ts
+AddType video/webm .webm
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; media-src 'self' https: http: blob:; connect-src 'self' https: http:; frame-src https:; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+  <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest|version\.json)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "\.(js|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
