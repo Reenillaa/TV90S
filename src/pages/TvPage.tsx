@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { IconCalendar, IconExternal, IconLibrary, IconStar, IconTv, IconUpload } from '../components/icons';
 import { Player } from '../components/Player';
 import { fmtHour, looksXmltv, nowNext, openText, useGuides, type Guide, type Prog } from '../lib/epg';
@@ -299,7 +299,7 @@ function SectionsPanel({ lists, map, onSet, current, currentList }: { lists: Pla
                   <span className="tv-sec-pick">
                     {pick ? (
                       <>
-                        <span className="tv-ch-logo">{pick.logo ? <img src={pick.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                        <span className="tv-ch-logo">{pick.logo ? <img decoding="async" src={pick.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
                         <span>
                           <b>{pick.name}</b>
                           {pick.listName && <em>{pick.listName}</em>}
@@ -346,7 +346,7 @@ function SectionsPanel({ lists, map, onSet, current, currentList }: { lists: Pla
                           results.map(({ c, l }) => (
                             <li key={l.id + c.id}>
                               <button type="button" className="tv-sec-result" onClick={() => choose(sec.id, c, l)}>
-                                <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                                <span className="tv-ch-logo">{c.logo ? <img decoding="async" src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
                                 <span>
                                   <b>{c.name}</b>
                                   <em>
@@ -370,6 +370,59 @@ function SectionsPanel({ lists, map, onSet, current, currentList }: { lists: Pla
     </section>
   );
 }
+
+const STEP = 120;
+
+/** Una fila de la guía de canales. Memorizada: al cambiar de canal solo se repintan las dos que cambian. */
+const ChannelRow = memo(function ChannelRow({
+  c,
+  n,
+  on,
+  failed,
+  fav,
+  now,
+  spares,
+  onTune,
+  onFav,
+}: {
+  c: Channel;
+  n: number;
+  on: boolean;
+  failed: boolean;
+  fav: boolean;
+  now?: string;
+  spares: number;
+  onTune: (c: Channel) => void;
+  onFav: (id: string) => void;
+}) {
+  const outside = !playableHere(c);
+  return (
+    <div className="tv-ch" data-channel={c.id} data-on={on || undefined} data-failed={failed || undefined} data-outside={outside || undefined}>
+      <button type="button" className="tv-ch-main" onClick={() => onTune(c)} aria-current={on ? 'true' : undefined}>
+        <span className="tv-ch-num num">{String(n).padStart(3, '0')}</span>
+        <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+        <span className="tv-ch-name">
+          <strong>{c.name}</strong>
+          <span>
+            {c.groups.map(groupName).join(', ')}
+            {c.quality ? `, ${c.quality}` : ''}
+            {outside ? ', se abre fuera (http)' : ''}
+            {failed ? ', no disponible' : ''}
+            {spares ? `, ${spares} de repuesto` : ''}
+          </span>
+          {now && (
+            <span className="tv-ch-epg">
+              <b>Ahora</b> {now}
+            </span>
+          )}
+        </span>
+      </button>
+      <button type="button" className="follow" aria-pressed={fav} onClick={() => onFav(c.id)} aria-label={fav ? `Quitar ${c.name} de favoritos` : `Añadir ${c.name} a favoritos`}>
+        <IconStar filled={fav} />
+      </button>
+    </div>
+  );
+});
 
 /** Canales de repuesto del canal sintonizado: se prueban solos, en orden, si no va. */
 function SparesPanel({
@@ -466,7 +519,7 @@ function SparesPanel({
                       setQ('');
                     }}
                   >
-                    <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                    <span className="tv-ch-logo">{c.logo ? <img decoding="async" src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
                     <span>
                       <b>{c.name}</b>
                       <em>{l.name}</em>
@@ -611,7 +664,7 @@ function GuideGrid({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number
             return (
               <div className="grid-row" key={r.key} data-mine={ch ? true : undefined}>
                 <button type="button" className="grid-ch" onClick={() => ch && onWatch(ch)} disabled={!ch} title={ch ? `Ver ${r.name}` : 'Solo guía: añade una lista que lo tenga'}>
-                  <span className="tv-ch-logo">{r.icon ? <img src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                  <span className="tv-ch-logo">{r.icon ? <img decoding="async" src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
                   <span className="grid-ch-name">{r.name}</span>
                   {ch && <span className="grid-play" aria-hidden="true">▶</span>}
                 </button>
@@ -647,7 +700,7 @@ function GuideGrid({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number
       </div>
       {sel && (
         <div className="grid-detail" style={{ ['--g' as string]: genreColor(sel.p) }} data-testid="tv-grid-detail">
-          {sel.p.i && <img className="tv-full-poster" src={sel.p.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+          {sel.p.i && <img decoding="async" className="tv-full-poster" src={sel.p.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />}
           <div>
             <span className="tv-epg-tag">{sel.row.name}</span>
             <strong>{sel.p.t}</strong>
@@ -721,7 +774,7 @@ function FullGuide({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number
             return (
               <li key={r.key} className="tv-full-row" data-open={expanded || undefined} data-mine={ch ? true : undefined}>
                 <button type="button" className="tv-full-main" onClick={() => setOpen(expanded ? null : r.key)} aria-expanded={expanded}>
-                  <span className="tv-ch-logo">{r.icon ? <img src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                  <span className="tv-ch-logo">{r.icon ? <img decoding="async" src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
                   <span className="tv-full-name">
                     <strong>{r.name}</strong>
                     {cur ? (
@@ -754,7 +807,7 @@ function FullGuide({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number
                 )}
                 {expanded && (
                   <div className="tv-full-detail">
-                    {cur?.i && <img className="tv-full-poster" src={cur.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                    {cur?.i && <img decoding="async" className="tv-full-poster" src={cur.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />}
                     <div>
                       {cur && (
                         <>
@@ -799,7 +852,7 @@ function EpgNow({ progs, now }: { progs: Prog[] | undefined; now: number }) {
       {cur && (
         <div className="tv-epg-now" data-poster={cur.i ? true : undefined}>
           {cur.i ? (
-            <img className="tv-epg-poster" src={cur.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />
+            <img decoding="async" className="tv-epg-poster" src={cur.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />
           ) : (
             <span className="tv-epg-tag">Ahora</span>
           )}
@@ -1215,12 +1268,14 @@ function TvProfileView({ pid, prof, onImported, notice, join }: { pid: string; p
   }, [list]);
 
   const activeGroup = group === 'todos' || group === 'favoritos' || groups.includes(group) ? group : 'todos';
+  // La búsqueda filtra sin bloquear lo que escribes
+  const deferredQuery = useDeferredValue(query);
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return (list?.channels ?? []).filter(
       (c) => (activeGroup === 'todos' || (activeGroup === 'favoritos' ? favs.includes(c.id) : c.groups.includes(activeGroup))) && (!q || c.name.toLowerCase().includes(q)),
     );
-  }, [list, activeGroup, query, favs]);
+  }, [list, activeGroup, deferredQuery, favs]);
   const mine = useMemo(() => {
     const m = new Map<Prog[], Channel>();
     for (const l of lists)
@@ -1235,6 +1290,25 @@ function TvProfileView({ pid, prof, onImported, notice, join }: { pid: string; p
   const current: Channel | undefined = list?.channels.find((c) => c.id === channelId);
   const index = current ? visible.findIndex((c) => c.id === current.id) : -1;
   const number = current ? (list?.channels.indexOf(current) ?? 0) + 1 : 0;
+  // Número de cada canal (sin buscarlo en la lista fila a fila)
+  const numbers = useMemo(() => new Map((list?.channels ?? []).map((c, i) => [c.id, i + 1])), [list]);
+  // Lista larga: se pintan los canales poco a poco según bajas (y siempre hasta el sintonizado)
+  const [shown, setShown] = useState(STEP);
+  useEffect(() => setShown(STEP), [list?.id, activeGroup, query]);
+  const limit = Math.max(shown, index + 30);
+  // El aviso del final de la lista vigila cuándo llegas: se engancha al aparecer (también al cambiar de pestaña)
+  const moreIo = useRef<IntersectionObserver | null>(null);
+  const moreRef = useCallback((el: HTMLDivElement | null) => {
+    moreIo.current?.disconnect();
+    moreIo.current = null;
+    if (!el) return;
+    // En escritorio la guía tiene su propio scroll; en el móvil se mueve la página entera
+    const box = el.closest<HTMLElement>('.tv-channels');
+    const scrolls = !!box && /auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 4;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setShown((n) => n + STEP * 2), { root: scrolls ? box : null, rootMargin: '600px' });
+    io.observe(el);
+    moreIo.current = io;
+  }, []);
 
   /* ── Mando ── */
   const [osd, setOsd] = useState(0);
@@ -1276,6 +1350,9 @@ function TvProfileView({ pid, prof, onImported, notice, join }: { pid: string; p
       else if (top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + el.offsetHeight - box.clientHeight + 4;
     });
   };
+  const tuneRef = useRef(tune);
+  tuneRef.current = tune;
+  const onTune = useCallback((c: Channel) => tuneRef.current(c), []);
   const zap = (dir: 1 | -1) => {
     if (!visible.length) return;
     const i = index < 0 ? (dir === 1 ? 0 : visible.length - 1) : (index + dir + visible.length) % visible.length;
@@ -1603,7 +1680,7 @@ function TvProfileView({ pid, prof, onImported, notice, join }: { pid: string; p
                   CH {String(number).padStart(3, '0')}
                 </span>
                 <span className="tv-current">
-                  {current?.logo && <img key={current.logo} src={current.logo} alt="" referrerPolicy="no-referrer" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                  {current?.logo && <img decoding="async" key={current.logo} src={current.logo} alt="" referrerPolicy="no-referrer" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />}
                   <span>
                     <strong>{current?.name ?? 'Sin canal'}</strong>
                     {nowProg ? <em>{nowProg.t}</em> : current?.quality ? <em>{current.quality}</em> : null}
@@ -1662,37 +1739,27 @@ function TvProfileView({ pid, prof, onImported, notice, join }: { pid: string; p
                 {visible.length === 0 ? (
                   <p className="agenda-empty">{activeGroup === 'favoritos' ? 'Marca canales con la estrella para tenerlos aquí.' : 'Ningún canal coincide.'}</p>
                 ) : (
-                  visible.map((c) => {
-                    const n = list.channels.indexOf(c) + 1;
-                    const st = states[c.id];
-                    const on = nowNext(epg.find(c), epg.now).now;
-                    return (
-                      <div key={c.id} className="tv-ch" data-channel={c.id} data-on={c.id === current?.id || undefined} data-failed={st?.kind === 'error' || undefined} data-outside={!playableHere(c) || undefined}>
-                        <button type="button" className="tv-ch-main" onClick={() => tune(c)} aria-current={c.id === current?.id ? 'true' : undefined}>
-                          <span className="tv-ch-num num">{String(n).padStart(3, '0')}</span>
-                          <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
-                          <span className="tv-ch-name">
-                            <strong>{c.name}</strong>
-                            <span>
-                              {c.groups.map(groupName).join(', ')}
-                              {c.quality ? `, ${c.quality}` : ''}
-                              {!playableHere(c) ? ', se abre fuera (http)' : ''}
-                              {st?.kind === 'error' ? ', no disponible' : ''}
-                              {spares.map[c.id]?.length ? `, ${spares.map[c.id].length} de repuesto` : ''}
-                            </span>
-                            {on && (
-                              <span className="tv-ch-epg">
-                                <b>Ahora</b> {on.t}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                        <button type="button" className="follow" aria-pressed={favs.includes(c.id)} onClick={() => toggleFav(c.id)} aria-label={favs.includes(c.id) ? `Quitar ${c.name} de favoritos` : `Añadir ${c.name} a favoritos`}>
-                          <IconStar filled={favs.includes(c.id)} />
-                        </button>
+                  <>
+                    {visible.slice(0, limit).map((c) => (
+                      <ChannelRow
+                        key={c.id}
+                        c={c}
+                        n={numbers.get(c.id) ?? 0}
+                        on={c.id === current?.id}
+                        failed={states[c.id]?.kind === 'error'}
+                        fav={favs.includes(c.id)}
+                        now={nowNext(epg.find(c), epg.now).now?.t}
+                        spares={spares.map[c.id]?.length ?? 0}
+                        onTune={onTune}
+                        onFav={toggleFav}
+                      />
+                    ))}
+                    {visible.length > limit && (
+                      <div className="tv-more" ref={moreRef} data-testid="tv-more">
+                        Cargando más canales… ({visible.length - limit})
                       </div>
-                    );
-                  })
+                    )}
+                  </>
                 )}
               </div>
             </aside>

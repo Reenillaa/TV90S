@@ -14,7 +14,7 @@ export function CompLogo({ id, size = 26 }: { id: string; size?: number }) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
     <span className="comp-logo" style={{ ['--accent' as string]: comp?.accent ?? '#ffb000', ['--size' as string]: `${size}px` }} aria-hidden="true">
-      {logo && broken !== logo ? <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(logo)} /> : <span>{(comp?.short ?? '?').slice(0, 2)}</span>}
+      {logo && broken !== logo ? <img decoding="async" src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(logo)} /> : <span>{(comp?.short ?? '?').slice(0, 2)}</span>}
     </span>
   );
 }

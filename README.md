@@ -144,6 +144,8 @@ Todas salen de la metáfora del televisor y se apagan con «reducir movimiento»
 - **Entre pantallas:** la vieja se va hacia atrás desenfocándose y la nueva llega suave; la cabecera no se mueve y se puede tocar la página durante la transición. Botones y fichas responden al pulsarlos.
 - **Parallax e interacción:** el fondo, los rayos y el balón se mueven a distinta velocidad con el scroll y el ratón; un foco de luz sigue al ratón. Las tarjetas (equipos, escenarios, calendario, menú, cuadro de playoffs) y la tele activa se inclinan en 3D hacia el puntero con un reflejo de luz; los botones principales son «magnéticos»; las secciones entran deslizando al aparecer. Todo vive en `src/lib/motion.ts`.
 
+- **Rendimiento:** nada de variables CSS en `<html>` por fotograma (el foco de luz y el fondo son capas fijas que se mueven con `transform`), el ratón se procesa una vez por fotograma, el fondo no se repinta al hacer scroll, sin cristal esmerilado en la cabecera en pantallas táctiles y sin desenfoques en las transiciones de página. La guía de canales se pinta por tandas de 120 (con 5.000 canales: 1.500 nodos en vez de 55.000) con filas memorizadas, y la búsqueda no bloquea lo que escribes. Las filas largas usan `content-visibility: auto`.
+
 Solo se anima `transform`, `translate`, `opacity`, `filter` y `clip-path`.
 
 ## Colores y escudos de los equipos

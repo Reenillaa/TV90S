@@ -1,9 +1,11 @@
 /**
- * Movimiento de toda la app, en un solo sitio:
- * - Parallax: `--scroll` (px) y `--px`/`--py` (0–1, posición del ratón) en <html>.
- * - Inclinación 3D con reflejo de luz en tarjetas al pasar el ratón (`data-tilting`).
- * - Botones «magnéticos» que se acercan un poco al puntero.
- * - Secciones que entran al aparecer en pantalla (`data-rv` → `data-in`).
+ * Movimiento de toda la app, en un solo sitio y sin tirones:
+ * - Nada de variables CSS en <html> por fotograma (obligaría a recalcular los estilos
+ *   de toda la página). El foco de luz y el fondo son capas fijas propias que se
+ *   mueven con `transform` (las mueve la tarjeta gráfica, sin repintar).
+ * - Inclinación 3D de tarjetas y botones «magnéticos»: se lee y se escribe una vez
+ *   por fotograma (requestAnimationFrame) y solo en el elemento bajo el puntero.
+ * - Secciones que entran al aparecer: se buscan poco después de cada cambio de pantalla.
  * Con «reducir movimiento» no se activa nada.
  */
 import { useEffect } from 'react';
@@ -11,7 +13,7 @@ import { useEffect } from 'react';
 const TILT = '.team-tile, .scn-card, .fav-card, .menu-tile, .cal-match, .seed-card, .tv-sec-row, .cup-card, .tv[data-active="true"]';
 const MAGNET = '.cta, .round-btn, .menu-btn';
 const REVEAL =
-  '.section, .scenarios, .races, .divisions, .picture, .cal-day, .fav-strip, .team-grid, .tv-sections, .st-table.league, .zones-legend, .highlights, .sources, .facts, .cal-grid, .tv-full, .cup-round';
+  '.section:not(.gallery), .scenarios, .races, .divisions, .picture, .cal-day, .fav-strip, .team-grid, .tv-sections, .st-table.league, .zones-legend, .highlights, .sources, .facts, .cal-grid, .tv-full, .cup-round';
 
 export function useMotion(reduced: boolean) {
   useEffect(() => {
@@ -23,23 +25,15 @@ export function useMotion(reduced: boolean) {
     root.setAttribute('data-motion', '');
     const finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-    /* Scroll y ratón → variables CSS (una vez por fotograma) */
-    let frame = 0;
-    let px = 0.5;
-    let py = 0.3;
-    const paint = () => {
-      frame = 0;
-      root.style.setProperty('--scroll', String(Math.round(scrollY)));
-      root.style.setProperty('--px', px.toFixed(3));
-      root.style.setProperty('--py', py.toFixed(3));
-    };
-    const queue = () => {
-      if (!frame) frame = requestAnimationFrame(paint);
-    };
-    paint();
-    addEventListener('scroll', queue, { passive: true });
+    // Capas fijas: fondo con brillo y foco de luz que sigue al ratón
+    const spot = document.createElement('div');
+    spot.className = 'fx-spot';
+    spot.setAttribute('aria-hidden', 'true');
+    if (finePointer) document.body.prepend(spot);
 
-    /* Inclinación y botones magnéticos */
+    /* Puntero: se guarda el último evento y se procesa en el siguiente fotograma */
+    let frame = 0;
+    let last: PointerEvent | null = null;
     let tilted: HTMLElement | null = null;
     let magnet: HTMLElement | null = null;
     const untilt = () => {
@@ -51,40 +45,45 @@ export function useMotion(reduced: boolean) {
     };
     const unmagnet = () => {
       if (!magnet) return;
-      magnet.style.removeProperty('--mgx');
-      magnet.style.removeProperty('--mgy');
+      magnet.style.removeProperty('translate');
       magnet = null;
     };
-    const onMove = (e: PointerEvent) => {
-      px = e.clientX / innerWidth;
-      py = e.clientY / innerHeight;
-      queue();
-      if (!finePointer || e.pointerType !== 'mouse') return;
+    const tick = () => {
+      frame = 0;
+      const e = last;
+      if (!e) return;
+      spot.style.transform = `translate3d(${e.clientX - 260}px, ${e.clientY - 260}px, 0)`;
       const t = e.target as Element | null;
-      const el = t?.closest<HTMLElement>(TILT) ?? null;
+      const el = t?.closest?.<HTMLElement>(TILT) ?? null;
       if (el !== tilted) untilt();
-      if (el) {
-        const r = el.getBoundingClientRect();
+      const m = t?.closest?.<HTMLElement>(MAGNET) ?? null;
+      if (m !== magnet) unmagnet();
+      // Primero se lee (medidas) y después se escribe: sin forzar maquetaciones de más
+      const r = el?.getBoundingClientRect();
+      const rm = m?.getBoundingClientRect();
+      if (el && r) {
         const x = (e.clientX - r.left) / r.width;
         const y = (e.clientY - r.top) / r.height;
         const max = el.classList.contains('tv') ? 7 : 9;
-        el.setAttribute('data-tilting', '');
-        el.style.setProperty('--rx', `${((0.5 - y) * max).toFixed(2)}deg`);
-        el.style.setProperty('--ry', `${((x - 0.5) * max).toFixed(2)}deg`);
-        el.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`);
-        el.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`);
+        if (!tilted) el.setAttribute('data-tilting', '');
+        el.style.setProperty('--rx', `${((0.5 - y) * max).toFixed(1)}deg`);
+        el.style.setProperty('--ry', `${((x - 0.5) * max).toFixed(1)}deg`);
+        el.style.setProperty('--gx', `${(x * 100).toFixed(0)}%`);
+        el.style.setProperty('--gy', `${(y * 100).toFixed(0)}%`);
         tilted = el;
       }
-      const m = t?.closest<HTMLElement>(MAGNET) ?? null;
-      if (m !== magnet) unmagnet();
-      if (m) {
-        const r = m.getBoundingClientRect();
-        m.style.setProperty('--mgx', `${((e.clientX - (r.left + r.width / 2)) * 0.22).toFixed(1)}px`);
-        m.style.setProperty('--mgy', `${((e.clientY - (r.top + r.height / 2)) * 0.3).toFixed(1)}px`);
+      if (m && rm) {
+        m.style.translate = `${((e.clientX - (rm.left + rm.width / 2)) * 0.22).toFixed(1)}px ${((e.clientY - (rm.top + rm.height / 2)) * 0.3).toFixed(1)}px`;
         magnet = m;
       }
     };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !finePointer) return;
+      last = e;
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
     const onLeave = () => {
+      last = null;
       untilt();
       unmagnet();
     };
@@ -103,30 +102,46 @@ export function useMotion(reduced: boolean) {
       { rootMargin: '0px 0px -8% 0px', threshold: 0.05 },
     );
     const scan = () => {
-      document.querySelectorAll<HTMLElement>(REVEAL).forEach((el) => {
+      const main = document.getElementById('contenido');
+      if (!main) return;
+      const h = innerHeight * 0.92;
+      main.querySelectorAll<HTMLElement>(REVEAL).forEach((el) => {
         if (el.hasAttribute('data-rv')) return;
         el.setAttribute('data-rv', '');
         // Lo que ya está a la vista no se esconde
-        if (el.getBoundingClientRect().top < innerHeight * 0.92) el.setAttribute('data-in', '');
+        if (el.getBoundingClientRect().top < h) el.setAttribute('data-in', '');
         else io.observe(el);
       });
     };
     scan();
+    // Solo cambios de primer nivel en <main> o de pantalla (no cada fila de una lista)
     let pending = 0;
-    const mo = new MutationObserver(() => {
-      if (!pending) pending = requestAnimationFrame(() => ((pending = 0), scan()));
-    });
-    mo.observe(document.body, { childList: true, subtree: true });
+    const later = () => {
+      clearTimeout(pending);
+      pending = window.setTimeout(scan, 120);
+    };
+    const mo = new MutationObserver(later);
+    const watch = () => {
+      mo.disconnect();
+      const main = document.getElementById('contenido');
+      if (main) mo.observe(main, { childList: true });
+      mo.observe(document.getElementById('root') ?? document.body, { childList: true });
+      later();
+    };
+    watch();
+    const onHash = () => setTimeout(watch, 60);
+    addEventListener('hashchange', onHash);
 
     return () => {
-      removeEventListener('scroll', queue);
       removeEventListener('pointermove', onMove);
+      removeEventListener('hashchange', onHash);
       document.removeEventListener('pointerleave', onLeave);
       io.disconnect();
       mo.disconnect();
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(pending);
+      clearTimeout(pending);
       onLeave();
+      spot.remove();
       document.querySelectorAll('[data-rv]').forEach((el) => el.setAttribute('data-in', ''));
     };
   }, [reduced]);

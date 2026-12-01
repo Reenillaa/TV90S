@@ -117,6 +117,13 @@ export default function App() {
   }, [route]);
 
   const sport: Sport | null = route.name === 'home' || route.name === 'standings' || route.name === 'map' ? route.sport : route.name === 'match' ? (matches.find((m) => m.id === route.id)?.sport ?? null) : null;
+  // Deporte y pantalla en <html>: el fondo cambia de color sin selectores :has() caros
+  useEffect(() => {
+    const el = document.documentElement;
+    if (sport) el.dataset.sport = sport;
+    else delete el.dataset.sport;
+    el.dataset.page = route.name;
+  }, [sport, route.name]);
 
   return (
     <>

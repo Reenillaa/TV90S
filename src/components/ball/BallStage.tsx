@@ -20,15 +20,20 @@ export function BallStage({ sport, reduced, heroRef }: { sport: Sport; reduced: 
 
   // Parallax ligado al scroll nativo (sin secuestrar la rueda ni el gesto).
   useEffect(() => {
+    // --p solo en lo que se mueve (balón y rayos): ponerlo en toda la portada obliga a recalcular sus estilos
+    const targets = () => [stageRef.current, heroRef.current?.querySelector<HTMLElement>('.hero-beams')].filter(Boolean) as HTMLElement[];
     if (reduced) {
-      heroRef.current?.style.setProperty('--p', '0');
+      targets().forEach((el) => el.style.setProperty('--p', '0'));
       return;
     }
     let raf = 0;
+    let lastP = -1;
     const update = () => {
       raf = 0;
-      const p = Math.min(1, Math.max(0, window.scrollY / 520));
-      heroRef.current?.style.setProperty('--p', p.toFixed(4));
+      const p = Math.round(Math.min(1, Math.max(0, window.scrollY / 520)) * 1000) / 1000;
+      if (p === lastP) return;
+      lastP = p;
+      targets().forEach((el) => el.style.setProperty('--p', String(p)));
       sceneRef.current?.setProgress(p);
     };
     const onScroll = () => {

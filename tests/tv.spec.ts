@@ -14,6 +14,11 @@ http://203.0.113.7:8000/tres
 const tele = (page: import('@playwright/test').Page) => page.getByTestId('tv-tab-tele').click();
 const listas = (page: import('@playwright/test').Page) => page.getByTestId('tv-tab-listas').click();
 const msg = (page: import('@playwright/test').Page) => page.locator('.tv-add [role=status]');
+/**
+ * Abre la tele del centro de la portada. Se pulsa directamente (sin que Playwright desplace
+ * antes la fila horizontal, que con el encaje de las teles puede cambiar cuál queda en el centro).
+ */
+const openActiveTv = (page: import('@playwright/test').Page) => page.locator('.tv[data-active="true"]').dispatchEvent('click');
 
 test.beforeEach(async ({ context }) => {
   await blockEspn(context);
@@ -390,7 +395,7 @@ test('TV: canal de inicio por apartado: NFL y fútbol arrancan con el canal eleg
   await page.goto('/#/');
   const active = page.locator('.tv[data-active="true"]');
   await expect(active.getByTestId('tv-section-channel')).toContainText('TV Dos');
-  await active.click();
+  await openActiveTv(page);
   await expect(page.getByTestId('match-page')).toBeVisible();
   await expect(page.getByTestId('section-channel')).toContainText('Tu canal de NFL');
   await expect(page.getByTestId('section-channel').locator('.source-btn')).toHaveAttribute('aria-pressed', 'true');
@@ -399,7 +404,7 @@ test('TV: canal de inicio por apartado: NFL y fútbol arrancan con el canal eleg
 
   // Fútbol: otro canal
   await page.goto('/#/futbol');
-  await page.locator('.tv[data-active="true"]').click();
+  await openActiveTv(page);
   await expect(page.getByTestId('section-channel')).toContainText('TV Uno');
   await expect(page.getByTestId('video')).toHaveJSProperty('currentSrc', 'https://tv.example.org/canal-uno.webm');
 
@@ -407,7 +412,7 @@ test('TV: canal de inicio por apartado: NFL y fútbol arrancan con el canal eleg
   await page.goto('/#/tv');
   await page.getByTestId('tv-pin').locator('[data-section="nfl"]').click();
   await page.goto('/#/');
-  await page.locator('.tv[data-active="true"]').click();
+  await openActiveTv(page);
   await expect(page.getByTestId('match-page')).toBeVisible();
   await expect(page.getByTestId('section-channel')).toHaveCount(0);
 });
@@ -495,4 +500,26 @@ test('TV: canales de repuesto: si el canal se cae, salta solo al repuesto', asyn
   // Se guarda: tras recargar la página sigue ahí
   await page.reload();
   await expect(page.getByTestId('tv-spares').locator('.tv-spare-list li')).toHaveCount(1);
+});
+
+test('TV: una lista enorme se pinta por tandas y la búsqueda la recorre entera', async ({ page, context }) => {
+  const big = '#EXTM3U\n' + Array.from({ length: 3000 }, (_, i) => `#EXTINF:-1 group-title="News",Canal ${i + 1}\nhttps://tv.example.org/c${i}.webm`).join('\n');
+  await context.route('https://enorme.example.org/**', (r) => r.fulfill({ status: 200, contentType: 'audio/x-mpegurl', headers: { 'access-control-allow-origin': '*' }, body: big }));
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://enorme.example.org/lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await page.getByRole('button', { name: 'Ver canales' }).click();
+  const rows = page.getByTestId('tv-channels').locator('.tv-ch');
+  await expect(rows.first()).toBeVisible();
+  // No se pintan los 3000 de golpe
+  expect(await rows.count()).toBeLessThanOrEqual(200);
+  // Al bajar por la guía llegan más
+  const before = await rows.count();
+  await page.getByTestId('tv-more').scrollIntoViewIfNeeded();
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  // La búsqueda encuentra uno del final
+  await page.getByTestId('tv-search').fill('Canal 2999');
+  await expect(rows).toHaveCount(1);
+  await rows.first().locator('.tv-ch-main').click();
+  await expect(page.getByTestId('tv-led')).toHaveText('CH 2999');
 });

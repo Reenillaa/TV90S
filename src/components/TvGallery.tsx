@@ -56,6 +56,25 @@ export function TvGallery({ sport, matches, mode, onMode, selectedId, reduced, o
   // selección parpadee hacia atrás mientras el scroll suave está en marcha.
   const lockRef = useRef<number | null>(null);
 
+  /** Qué tele está de verdad en el centro ahora mismo (sin esperar a que se actualice el estado). */
+  const centered = () => {
+    const track = trackRef.current;
+    if (!track) return activeRef.current;
+    const center = track.scrollLeft + track.clientWidth / 2;
+    let nearest = activeRef.current;
+    let best = Infinity;
+    tvRefs.current.forEach((tv, i) => {
+      const slot = tv?.parentElement;
+      if (!slot) return;
+      const d = Math.abs(slot.offsetLeft + slot.offsetWidth / 2 - center);
+      if (d < best) {
+        best = d;
+        nearest = i;
+      }
+    });
+    return nearest;
+  };
+
   const paint = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
@@ -207,7 +226,8 @@ export function TvGallery({ sport, matches, mode, onMode, selectedId, reduced, o
                 aria-current={isActive ? 'true' : undefined}
                 aria-label={`${describe(m)} ${isActive ? 'Pulsa Enter para abrir la ficha.' : 'Pulsa para centrar.'}`}
                 onClick={(e) => {
-                  if (isActive) onOpen(m, e.currentTarget.querySelector('.tv-screen'));
+                  // La del centro se abre aunque la fila aún esté terminando de colocarse
+                  if (isActive || centered() === i) onOpen(m, e.currentTarget.querySelector('.tv-screen'));
                   else go(i, true);
                 }}
               >

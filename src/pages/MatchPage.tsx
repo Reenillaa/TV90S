@@ -339,7 +339,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
                     style={{ ['--i' as string]: i }}
                   >
                     <span className="hl-thumb">
-                      <img src={v.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                      <img decoding="async" src={v.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />
                       <span className="hl-play" aria-hidden="true">
                         <IconPlay />
                       </span>

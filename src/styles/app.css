@@ -5665,37 +5665,36 @@ legend {
   --sport-glow: rgb(255 176 0 / 0.1);
   --sport-glow-2: rgb(255 90 31 / 0.06);
 }
-:root:has(main[data-sport='nfl']) {
+:root[data-sport='nfl'] {
   --sport-glow: rgb(36 92 200 / 0.2);
   --sport-glow-2: rgb(213 10 10 / 0.1);
 }
-:root:has(main[data-sport='futbol']) {
+:root[data-sport='futbol'] {
   --sport-glow: rgb(30 185 100 / 0.16);
   --sport-glow-2: rgb(255 176 0 / 0.08);
 }
-:root:has(.tv-page) {
+:root[data-page='tv'] {
   --sport-glow: rgb(255 176 0 / 0.14);
   --sport-glow-2: rgb(255 90 31 / 0.1);
 }
 body {
-  background:
-    radial-gradient(1100px 620px at 8% -8%, var(--sport-glow), transparent 62%),
-    radial-gradient(900px 560px at 100% 4%, var(--sport-glow-2), transparent 60%),
-    radial-gradient(1400px 800px at 50% 120%, rgb(255 176 0 / 0.05), transparent 60%),
-    linear-gradient(180deg, #151413 0%, #0e0e0e 55%, #0b0b0b 100%);
-  background-attachment: fixed;
-  transition: background 0.6s;
+  background: #0e0e0e;
 }
+/* Fondo en una capa fija propia: la compone la tarjeta gráfica y no se repinta al hacer scroll */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   background:
-    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.018) 0 1px, transparent 1px 3px),
-    radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.05) 1px, transparent 1.4px) 0 0 / 26px 26px;
-  mask-image: linear-gradient(180deg, #000, transparent 85%);
+    radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.045) 1px, transparent 1.4px) 0 0 / 26px 26px,
+    radial-gradient(1100px 620px at 8% -8%, var(--sport-glow), transparent 62%),
+    radial-gradient(900px 560px at 100% 4%, var(--sport-glow-2), transparent 60%),
+    radial-gradient(1400px 800px at 50% 120%, rgb(255 176 0 / 0.05), transparent 60%),
+    linear-gradient(180deg, #151413 0%, #0e0e0e 55%, #0b0b0b 100%);
+  will-change: transform;
+  contain: strict;
 }
 
 .header {
@@ -6922,39 +6921,20 @@ a.round-btn {
 }
 
 /* ═════════ Movimiento: parallax, inclinación, imán y entradas ═════════ */
-:root[data-motion] body::before {
-  background-position:
-    0 calc(var(--scroll, 0) * -0.12px),
-    0 calc(var(--scroll, 0) * -0.3px);
-}
-/* Foco de luz que sigue al ratón */
-:root[data-motion] body::after {
-  content: '';
+/* Foco de luz que sigue al ratón: una capa fija que se mueve con transform */
+.fx-spot {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   z-index: -1;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
   pointer-events: none;
-  background: radial-gradient(520px 420px at calc(var(--px, 0.5) * 100%) calc(var(--py, 0.3) * 100%), rgb(255 176 0 / 0.07), transparent 70%);
-}
-@media (hover: none) {
-  :root[data-motion] body::after {
-    display: none;
-  }
-}
-/* Parallax de la portada: rayos, balón y marcador a distintas velocidades */
-:root[data-motion] .hero-beams {
-  translate: calc((var(--px, 0.5) - 0.5) * -30px) calc((var(--py, 0.3) - 0.3) * -16px);
-}
-:root[data-motion] .ball-stage {
-  translate: calc((var(--px, 0.5) - 0.5) * 36px) calc((var(--py, 0.3) - 0.3) * 24px);
-  transition: translate 0.25s var(--ease-out);
-}
-:root[data-motion] .hero .board {
-  translate: 0 calc(var(--scroll, 0) * -0.05px);
-}
-:root[data-motion] .st-head .comp-logo,
-:root[data-motion] .cal-head h1 {
-  translate: 0 calc(var(--scroll, 0) * 0.12px);
+  background: radial-gradient(closest-side, rgb(255 176 0 / 0.08), transparent);
+  will-change: transform;
+  contain: strict;
+  transform: translate3d(-600px, -600px, 0);
 }
 
 /* Inclinación 3D con reflejo */
@@ -6993,7 +6973,6 @@ a.round-btn {
 
 /* Botones magnéticos */
 :root[data-motion] :is(.cta, .round-btn, .menu-btn) {
-  translate: var(--mgx, 0) var(--mgy, 0);
   transition:
     translate 0.25s var(--ease-out),
     background 0.2s,
@@ -7444,15 +7423,13 @@ a.round-btn {
 @keyframes vt-out {
   to {
     opacity: 0;
-    transform: scale(0.975);
-    filter: blur(6px);
+    transform: scale(0.98);
   }
 }
 @keyframes vt-in {
   from {
     opacity: 0;
-    transform: scale(1.02) translateY(10px);
-    filter: blur(8px);
+    transform: scale(1.015) translateY(10px);
   }
 }
 ::view-transition-group(match-screen) {
@@ -7466,7 +7443,6 @@ a.round-btn {
   from {
     opacity: 0;
     transform: translateY(14px);
-    filter: blur(4px);
   }
 }
 
@@ -7501,4 +7477,41 @@ html {
   ::view-transition-new(root) {
     animation: none;
   }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .header {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgb(18 17 16 / 0.97);
+  }
+}
+
+/* ═════════ Rendimiento: listas largas ═════════ */
+/* Lo que está fuera de la pantalla no se maqueta ni se pinta hasta que llegas */
+.tv-ch,
+.tv-full-row,
+.agenda-item,
+.st-row,
+.team-grid > li,
+.scn-grid > li,
+.cal-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+.tv-more {
+  padding: 14px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+
+/* La tele del centro siempre por encima de sus vecinas (las laterales se solapan un poco
+   en el 3D y, por orden, la de la derecha se llevaba el toque) */
+.tv-slot {
+  position: relative;
+  z-index: 0;
+}
+.tv-slot:has(> .tv[data-active='true']) {
+  z-index: 2;
 }
