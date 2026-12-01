@@ -177,3 +177,36 @@ test('TV: al cambiar de lista con una categoría elegida no se queda vacía', as
   await page.getByRole('tab', { name: 'Mi lista' }).click();
   await expect(channels).toHaveCount(3);
 });
+
+test('TV: la programación enseña todos los canales de la guía, quita etiquetas de Kodi y deja ver los de tus listas', async ({ page, context }) => {
+  const kodi = guia()
+    .replace('<title>Telediario &amp; Deportes</title>', '<title>Telediario [COLOR tomato]T1 E2[/COLOR]</title><sub-title>[COLOR SlateBlue]Noticias[/COLOR] | [COLOR gold]★7/10[/COLOR]</sub-title><icon src="https://i.example.org/poster.png" />')
+    .replace('</tv>', `<channel id="Solo.Guia"><display-name>Canal Solo Guía</display-name></channel><programme start="${xt(-5)}" stop="${xt(55)}" channel="Solo.Guia"><title>Documental</title></programme></tv>`);
+  await context.route('https://guia.example.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/xml', headers: { 'access-control-allow-origin': '*' }, body: kodi }));
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await page.getByTestId('tv-url').fill('https://guia.example.org/kodi.xml');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await expect(page.locator('.tv-add [role=status]')).toContainText('cargada');
+
+  await page.getByTestId('tv-mode-guia').click();
+  const full = page.getByTestId('tv-full');
+  await expect(full).toContainText('3 canales en tus guías · 2 los puedes ver');
+  const rows = full.locator('.tv-full-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('Telediario T1 E2');
+  await expect(rows.nth(0)).not.toContainText('[COLOR');
+  await expect(rows.nth(2)).toContainText('Canal Solo Guía');
+  await expect(rows.nth(2)).toContainText('Solo guía');
+
+  await rows.nth(0).locator('.tv-full-main').click();
+  await expect(rows.nth(0).locator('.tv-full-detail')).toContainText('Noticias | ★7/10');
+  await expect(rows.nth(0).locator('.tv-full-poster')).toHaveAttribute('src', 'https://i.example.org/poster.png');
+
+  await full.getByRole('button', { name: 'Solo los que puedo ver' }).click();
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).getByRole('button', { name: 'Ver' }).click();
+  await expect(page.getByTestId('tv-led')).toHaveText('CH 002');
+  await expect(page.getByTestId('tv-epg')).toContainText('Clip Show');
+});

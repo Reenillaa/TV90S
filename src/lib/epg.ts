@@ -15,6 +15,10 @@ export interface Prog {
   t: string;
   d?: string;
   c?: string;
+  /** Subtítulo (género, año, edad…). */
+  st?: string;
+  /** Póster o imagen del programa. */
+  i?: string;
 }
 
 export interface GuideChannel {
@@ -108,7 +112,12 @@ const unxml = (s: string) =>
       return ENT[e] ?? m;
     })
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
-const one = (s: string) => unxml(s).replace(/\s+/g, ' ').trim();
+/** Quita las etiquetas de formato de Kodi: [COLOR x]…[/COLOR], [B], [I], [CR]… */
+export const unkodi = (s: string) =>
+  s
+    .replace(/\[CR\]/gi, ' ')
+    .replace(/\[\/?(?:COLOR|B|I|UPPERCASE|LOWERCASE|CAPITALIZE|LIGHT|TABS)(?:\s[^\]]*)?\]/gi, '');
+const one = (s: string) => unkodi(unxml(s)).replace(/\s+/g, ' ').trim();
 
 const attr = (tag: string, name: string) => {
   const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i'));
@@ -166,7 +175,12 @@ export async function parseXmltv(chunks: AsyncIterable<string>, now = Date.now()
     const d = dRaw ? one(dRaw).slice(0, 260) : undefined;
     const cRaw = inner(el, 'category');
     const c = cRaw ? one(cRaw).slice(0, 40) : undefined;
-    (progs[ch] ??= []).push({ s, e, t, d: d || undefined, c: c || undefined });
+    const stRaw = inner(el, 'sub-title');
+    const st = stRaw ? one(stRaw).slice(0, 120) : undefined;
+    const iconTag = el.match(/<icon\s[^>]*>/i)?.[0];
+    const icon = iconTag ? attr(iconTag, 'src') : undefined;
+    const i = icon && /^https:\/\//i.test(icon) && icon.length < 300 ? icon : undefined;
+    (progs[ch] ??= []).push({ s, e, t, d: d || undefined, c: c || undefined, st: st || undefined, i });
     kept++;
   };
   for await (const chunk of chunks) {
@@ -334,5 +348,23 @@ export function useGuides() {
   }, [ready]);
 
   const find = useMemo(() => buildIndex(guides), [guides]);
-  return { guides, ready, now, busy, load, remove, find };
+  /** Todos los canales de todas las guías, en su orden y sin repetir. */
+  const all = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { key: string; id: string; name: string; icon?: string; progs: Prog[] }[] = [];
+    for (const g of guides) {
+      const known = new Set(g.channels.map((c) => c.id));
+      const rows = [...g.channels, ...Object.keys(g.progs).filter((id) => !known.has(id)).map((id) => ({ id, names: [id] as string[], icon: undefined as string | undefined }))];
+      for (const c of rows) {
+        const progs = g.progs[c.id];
+        if (!progs?.length) continue;
+        const k = normChannel(c.names[0] ?? c.id) || c.id;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ key: g.id + '|' + c.id, id: c.id, name: c.names[0] ?? c.id, icon: c.icon, progs });
+      }
+    }
+    return out;
+  }, [guides]);
+  return { guides, ready, now, busy, load, remove, find, all };
 }

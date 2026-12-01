@@ -85,10 +85,12 @@ function AddList({
   onList,
   onGuide,
   status,
+  suggestions = [],
 }: {
   onList: (name: string, text: string, url?: string) => Playlist;
   onGuide: (src: string | File, name: string, progress: (p: { bytes: number }) => void, chunks: AsyncIterable<string>) => Promise<Guide>;
   status?: (r: Ingest) => string;
+  suggestions?: { name: string; url: string }[];
 }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -173,6 +175,16 @@ function AddList({
           <IconUpload width={14} height={14} /> Desde archivo
         </button>
       </form>
+      {suggestions.length > 0 && (
+        <div className="tv-suggested">
+          <span>Guías de programación listas para cargar:</span>
+          {suggestions.map((g) => (
+            <button key={g.url} type="button" className="chip" disabled={!!busy} onClick={() => ingest(g.url, g.name)}>
+              + {g.name}
+            </button>
+          ))}
+        </div>
+      )}
       {msg && (
         <p className={msg.ok ? 'field-ok' : 'field-error'} role={msg.ok ? 'status' : 'alert'}>
           {msg.text}
@@ -184,6 +196,118 @@ function AddList({
 
 const looksGuideUrl = (u: string) => /\.xml(\.gz)?(\?|$)|epg|guia|guide/i.test(u);
 
+/** Guías públicas de dobleM (solo programación, sin emisiones). */
+const DOBLEM = 'https://raw.githubusercontent.com/davidmuma/EPG_dobleM/master/';
+const SUGGESTED_GUIDES = [
+  { name: 'dobleM España (con pósters)', url: DOBLEM + 'guiatv_sincolor.xml.gz' },
+  { name: 'dobleM España (imágenes fanart)', url: DOBLEM + 'guiafanart_sincolor.xml.gz' },
+];
+
+type GuideRow = { key: string; id: string; name: string; icon?: string; progs: Prog[] };
+
+/** Toda la programación: cada canal de las guías, esté o no en tus listas. */
+function FullGuide({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number; mine: Map<Prog[], Channel>; onWatch: (c: Channel) => void }) {
+  const [q, setQ] = useState('');
+  const [only, setOnly] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [limit, setLimit] = useState(80);
+  const shown = useMemo(() => {
+    const k = q.trim().toLowerCase();
+    return rows.filter((r) => (!only || mine.has(r.progs)) && (!k || r.name.toLowerCase().includes(k) || nowNext(r.progs, now).now?.t.toLowerCase().includes(k)));
+  }, [rows, q, only, mine, now]);
+  return (
+    <section className="panel tv-full" aria-labelledby="tv-full-titulo" data-testid="tv-full">
+      <div className="tv-full-head">
+        <h2 id="tv-full-titulo">Programación</h2>
+        <span className="sub">
+          {rows.length} canales en tus guías · {rows.filter((r) => mine.has(r.progs)).length} los puedes ver con tus listas
+        </span>
+      </div>
+      <div className="tv-full-tools">
+        <input className="tv-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar canal o programa" aria-label="Buscar en la programación" data-testid="tv-full-search" />
+        <button type="button" className="chip" aria-pressed={only} onClick={() => setOnly((v) => !v)}>
+          Solo los que puedo ver
+        </button>
+      </div>
+      {shown.length === 0 ? (
+        <p className="agenda-empty">Nada coincide.</p>
+      ) : (
+        <ul className="tv-full-list">
+          {shown.slice(0, limit).map((r) => {
+            const { now: cur, next, later } = nowNext(r.progs, now);
+            const ch = mine.get(r.progs);
+            const pct = cur ? Math.min(100, Math.max(0, ((now - cur.s) / (cur.e - cur.s)) * 100)) : 0;
+            const expanded = open === r.key;
+            return (
+              <li key={r.key} className="tv-full-row" data-open={expanded || undefined} data-mine={ch ? true : undefined}>
+                <button type="button" className="tv-full-main" onClick={() => setOpen(expanded ? null : r.key)} aria-expanded={expanded}>
+                  <span className="tv-ch-logo">{r.icon ? <img src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                  <span className="tv-full-name">
+                    <strong>{r.name}</strong>
+                    {cur ? (
+                      <span>
+                        <b className="num">{fmtHour(cur.s)}</b> {cur.t}
+                      </span>
+                    ) : (
+                      <span>Sin emisión ahora</span>
+                    )}
+                    <span className="tv-epg-bar" aria-hidden="true">
+                      <span style={{ width: `${pct}%` }} />
+                    </span>
+                  </span>
+                  <span className="tv-full-next">
+                    {next && (
+                      <>
+                        <b className="num">{fmtHour(next.s)}</b> {next.t}
+                      </>
+                    )}
+                  </span>
+                </button>
+                {ch ? (
+                  <button type="button" className="small-btn primary" onClick={() => onWatch(ch)}>
+                    Ver
+                  </button>
+                ) : (
+                  <span className="tv-full-nostream" title="Esta guía solo trae la programación. Para verlo, añade una lista que tenga este canal.">
+                    Solo guía
+                  </span>
+                )}
+                {expanded && (
+                  <div className="tv-full-detail">
+                    {cur?.i && <img className="tv-full-poster" src={cur.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                    <div>
+                      {cur && (
+                        <>
+                          <strong>{cur.t}</strong>
+                          {cur.st && <span className="tv-epg-time">{cur.st}</span>}
+                          {cur.d && <p>{cur.d}</p>}
+                        </>
+                      )}
+                      <ol className="tv-epg-next">
+                        {[next, ...later].filter(Boolean).map((p) => (
+                          <li key={p!.s}>
+                            <span className="num">{fmtHour(p!.s)}</span>
+                            <span>{p!.t}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {shown.length > limit && (
+        <button type="button" className="small-btn tv-full-more" onClick={() => setLimit((l) => l + 120)}>
+          Ver más canales ({shown.length - limit})
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** Lo que echan ahora y después en el canal sintonizado. */
 function EpgNow({ progs, now }: { progs: Prog[] | undefined; now: number }) {
   const { now: cur, next, later } = nowNext(progs, now);
@@ -193,10 +317,16 @@ function EpgNow({ progs, now }: { progs: Prog[] | undefined; now: number }) {
   return (
     <section className="tv-epg" aria-label="Programación" data-testid="tv-epg">
       {cur && (
-        <div className="tv-epg-now">
-          <span className="tv-epg-tag">Ahora</span>
+        <div className="tv-epg-now" data-poster={cur.i ? true : undefined}>
+          {cur.i ? (
+            <img className="tv-epg-poster" src={cur.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />
+          ) : (
+            <span className="tv-epg-tag">Ahora</span>
+          )}
           <div>
+            {cur.i && <span className="tv-epg-tag">Ahora</span>}
             <strong>{cur.t}</strong>
+            {cur.st && <span className="tv-epg-time">{cur.st}</span>}
             <span className="tv-epg-time num">
               {fmtHour(cur.s)} – {fmtHour(cur.e)}
               {cur.c ? ` · ${cur.c}` : ''} · quedan {Math.max(1, Math.round((cur.e - now) / 60_000))} min
@@ -226,6 +356,7 @@ export function TvPage() {
   const { online } = useStore();
   const { lists, favs, ready, addList, removeList, toggleFav } = useTv();
   const epg = useGuides();
+  const [mode, setMode] = useState<'tele' | 'guia'>('tele');
   const last = useMemo(readLast, []);
   const [listId, setListId] = useState<string | undefined>(last.list);
   const [channelId, setChannelId] = useState<string | undefined>(last.channel);
@@ -258,6 +389,14 @@ export function TvPage() {
       (c) => (activeGroup === 'todos' || (activeGroup === 'favoritos' ? favs.includes(c.id) : c.groups.includes(activeGroup))) && (!q || c.name.toLowerCase().includes(q)),
     );
   }, [list, activeGroup, query, favs]);
+  const mine = useMemo(() => {
+    const m = new Map<Prog[], Channel>();
+    for (const l of lists) for (const c of l.channels) {
+      const p = epg.find(c);
+      if (p && !m.has(p)) m.set(p, c);
+    }
+    return m;
+  }, [lists, epg.find]);
   const withGuide = useMemo(() => (list ? list.channels.filter((c) => epg.find(c)).length : 0), [list, epg.find]);
 
   const current: Channel | undefined = list?.channels.find((c) => c.id === channelId);
@@ -307,7 +446,36 @@ export function TvPage() {
           </div>
         </header>
 
-        {ready && list ? (
+        {epg.guides.length > 0 && (
+          <div className="tv-modes" role="tablist" aria-label="Vista">
+            <button type="button" role="tab" className="chip" aria-selected={mode === 'tele'} onClick={() => setMode('tele')}>
+              <IconTv /> Tele
+            </button>
+            <button type="button" role="tab" className="chip" aria-selected={mode === 'guia'} onClick={() => setMode('guia')} data-testid="tv-mode-guia">
+              Programación · {epg.all.length} canales
+            </button>
+          </div>
+        )}
+
+        {mode === 'guia' && epg.guides.length > 0 && (
+          <FullGuide
+            rows={epg.all}
+            now={epg.now}
+            mine={mine}
+            onWatch={(c) => {
+              const l = lists.find((x) => x.channels.includes(c));
+              if (l) setListId(l.id);
+              setMode('tele');
+              setTimeout(() => {
+                setChannelId(c.id);
+                setAttempt(0);
+              });
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        )}
+
+        {mode === 'tele' && ready && list ? (
           <div className="tv-layout">
             <div className="tv-now" onKeyDown={onKey}>
               <div className="tv-set">
@@ -419,6 +587,7 @@ export function TvPage() {
             return pl;
           }}
           onGuide={(src, name, progress, chunks) => epg.load(src, name, progress, chunks)}
+          suggestions={SUGGESTED_GUIDES.filter((g) => !epg.guides.some((x) => x.url === g.url))}
           status={(r) => {
             if (r.kind === 'list') {
               const l = r.list;
