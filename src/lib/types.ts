@@ -1,7 +1,7 @@
 export type Sport = 'nfl' | 'futbol';
 export type MatchStatus = 'scheduled' | 'live' | 'final';
 export type SourceKind = 'video' | 'embed' | 'external';
-export type VideoFormat = 'hls' | 'mp4' | 'webm' | 'auto';
+export type VideoFormat = 'hls' | 'ts' | 'mp4' | 'webm' | 'auto';
 
 export interface Team {
   name: string;
@@ -19,6 +19,8 @@ export interface Source {
   url: string;
   lang?: string;
   format?: VideoFormat;
+  /** Canales de TV: si no es HLS, probar como MPEG-TS directo (y avisar si llega sin imagen). */
+  tryTs?: boolean;
   /** Procedencia: «Demo», «Alta manual», «Archivo JSON» o la URL del feed. */
   origin: string;
 }

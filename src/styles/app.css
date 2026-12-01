@@ -4926,3 +4926,18 @@ legend {
 .tv-add .field-error .tv-blocked-help {
   flex-basis: 100%;
 }
+.tv-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--ink-3);
+}
+.tv-quick[data-failed] {
+  color: var(--ink);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--amber-soft);
+  box-shadow: inset 3px 0 0 var(--amber);
+}

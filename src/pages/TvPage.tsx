@@ -81,6 +81,34 @@ type Ingest = { kind: 'list'; list: Playlist } | { kind: 'guide'; guide: Guide }
 
 const MB = (n: number) => `${(n / 1_000_000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB`;
 
+/** Acceso rápido a VLC para cualquier canal (por si en el navegador sale en negro). */
+function QuickOutside({ channel, failed }: { channel: Channel; failed: boolean }) {
+  const { vlc, android, ios } = externalOpeners(channel);
+  const download = () => {
+    const blob = new Blob([singleM3U(channel)], { type: 'audio/x-mpegurl' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${channel.name.replace(/[^\w\- ]+/g, '').trim() || 'canal'}.m3u`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <div className="tv-quick" data-failed={failed || undefined} data-testid="tv-quick">
+      <span>{failed ? '¿No se ve aquí? En VLC casi siempre va:' : '¿Se queda en negro?'}</span>
+      {vlc && (
+        <a className="small-btn" href={vlc}>
+          Abrir en VLC
+        </a>
+      )}
+      {!android && !ios && (
+        <button type="button" className="small-btn" onClick={download}>
+          Descargar para VLC
+        </button>
+      )}
+    </div>
+  );
+}
+
 function AddList({
   onList,
   onGuide,
@@ -436,7 +464,7 @@ export function TvPage() {
   };
 
   const source: Source | null = current
-    ? { id: current.id, kind: 'video', provider: current.name, url: current.url, format: guessFormat(current.url) === 'auto' ? 'hls' : guessFormat(current.url), origin: list?.name ?? 'Lista' }
+    ? { id: current.id, kind: 'video', provider: current.name, url: current.url, format: guessFormat(current.url) === 'auto' ? 'hls' : guessFormat(current.url), tryTs: true, origin: list?.name ?? 'Lista' }
     : null;
 
   return (
@@ -517,6 +545,7 @@ export function TvPage() {
                   </button>
                 </div>
               </div>
+              {current && playableHere(current) && <QuickOutside channel={current} failed={states[current.id]?.kind === 'error'} />}
               {current && <EpgNow key={current.id} progs={epg.find(current)} now={epg.now} />}
               <p className="note">Algunos canales no se dejan ver desde una web (permisos del servidor, región o formato). Si uno falla, pasa al siguiente.</p>
             </div>

@@ -22,6 +22,7 @@
     "@fontsource/big-shoulders-display": "^5.3.0",
     "d3-geo": "^3.1.1",
     "hls.js": "^1.7.4",
+    "mpegts.js": "^1.8.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",

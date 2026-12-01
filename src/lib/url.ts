@@ -80,9 +80,11 @@ export function isYouTubeEmbed(url: string) {
   return /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(url);
 }
 
-export function guessFormat(url: string): 'hls' | 'mp4' | 'webm' | 'auto' {
+export function guessFormat(url: string): 'hls' | 'ts' | 'mp4' | 'webm' | 'auto' {
   const path = url.split('?')[0].toLowerCase();
   if (path.endsWith('.m3u8')) return 'hls';
+  // MPEG-TS: «.ts» o rutas de directo que acaban en un número (/usuario/clave/1234)
+  if (path.endsWith('.ts') || /\/\d+$/.test(path) || /[?&](output|extension)=(ts|mpegts)\b/i.test(url)) return 'ts';
   if (path.endsWith('.mp4') || path.endsWith('.m4v')) return 'mp4';
   if (path.endsWith('.webm')) return 'webm';
   return 'auto';

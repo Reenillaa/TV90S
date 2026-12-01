@@ -222,3 +222,37 @@ test('TV: si el servidor no deja leer la lista (CORS), explica cómo descargarla
   await page.getByTestId('tv-file').setInputFiles({ name: 'get.php', mimeType: 'application/octet-stream', buffer: Buffer.from(M3U) });
   await expect(page.locator('.tv-add [role=status]')).toContainText('3 canales');
 });
+
+test('TV: emisiones MPEG-TS (listas con output=mpegts) se ven con mpegts.js; las HEVC avisan y ofrecen VLC', async ({ page, context }) => {
+  const h264 = readFileSync('tests/fixtures/h264.ts');
+  const hevc = readFileSync('tests/fixtures/hevc.ts');
+  const cors = { 'access-control-allow-origin': '*' };
+  await context.route('https://panel.example.org/**', (r) => {
+    const u = r.request().url();
+    if (u.endsWith('/302')) return r.fulfill({ status: 200, contentType: 'video/mp2t', headers: cors, body: hevc });
+    return r.fulfill({ status: 200, contentType: 'video/mp2t', headers: cors, body: h264 });
+  });
+  const m3u = `#EXTM3U
+#EXTINF:-1 tvg-id="" group-title="Directo",Canal TS
+https://panel.example.org/usuario/clave/301
+#EXTINF:-1 group-title="Directo",Canal HEVC
+https://panel.example.org/usuario/clave/302
+#EXTINF:-1 group-title="Directo",Canal sin extensión
+https://panel.example.org/emision/canal
+`;
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-file').setInputFiles({ name: 'panel.m3u', mimeType: 'audio/x-mpegurl', buffer: Buffer.from(m3u) });
+  const channels = page.getByTestId('tv-channels').locator('.tv-ch');
+  const video = page.getByTestId('video');
+
+  await channels.nth(0).locator('.tv-ch-main').click();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 10_000 }).toBe(320);
+
+  // Sin extensión: hls.js no la entiende y se reintenta como MPEG-TS
+  await channels.nth(2).locator('.tv-ch-main').click();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 15_000 }).toBe(320);
+
+  await channels.nth(1).locator('.tv-ch-main').click();
+  await expect(page.locator('.player-overlay')).toContainText(/HEVC/, { timeout: 15_000 });
+  await expect(page.getByTestId('tv-quick')).toContainText('En VLC casi siempre va');
+});

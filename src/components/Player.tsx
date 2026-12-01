@@ -51,6 +51,7 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
     let alive = true;
     let failed = false;
     let hls: { destroy(): void } | null = null;
+    let ts: { destroy(): void; unload(): void; detachMediaElement(): void } | null = null;
     const set = (s: PlaybackState) => alive && cb.current(s);
     const fail = async (code?: number) => {
       if (failed) return;
@@ -67,14 +68,63 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
     const onTime = () => {
       if (playingSeen && video.currentTime > 0 && !failed) set({ kind: 'playing' });
     };
-    const onError = () => fail(video.error?.code);
+    // En modo MPEG-TS los errores los da mpegts.js; los del <video> son rebotes al cambiar de motor
+    let tsMode = false;
+    const onError = () => {
+      if (tsMode) return;
+      // HLS nativo (Safari, Chrome reciente) con algo que no es HLS: probar como MPEG-TS
+      if (source.tryTs && !failed) {
+        startTs();
+        return;
+      }
+      fail(video.error?.code);
+    };
     video.addEventListener('loadedmetadata', onMeta);
     video.addEventListener('playing', onPlaying);
     video.addEventListener('timeupdate', onTime);
     video.addEventListener('error', onError);
 
-    const isHls = source.format === 'hls' || /\.m3u8(\?|$)/i.test(url);
-    if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
+    /** MPEG-TS en directo (lo habitual en listas IPTV con output=mpegts), con mpegts.js. */
+    const startTs = () => {
+      tsMode = true;
+      return import('mpegts.js')
+        .then(({ default: mpegts }) => {
+          if (!alive) return;
+          if (!mpegts.isSupported()) {
+            failed = true;
+            set({ kind: 'error', cause: 'compat', detail: 'Este navegador no puede reproducir emisiones MPEG-TS. Ábrela en VLC.' });
+            return;
+          }
+          const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoad: false });
+          ts = p;
+          let codec = '';
+          p.on(mpegts.Events.MEDIA_INFO, (info: { videoCodec?: string; mimeType?: string }) => {
+            codec = `${info?.videoCodec ?? ''} ${info?.mimeType ?? ''}`;
+          });
+          p.on(mpegts.Events.ERROR, (type: string, detail: string, info?: { code?: number; msg?: string }) => {
+            if (failed) return;
+            failed = true;
+            const code = info?.code;
+            if (type === mpegts.ErrorTypes.NETWORK_ERROR) {
+              if (code === 401 || code === 403) set({ kind: 'error', cause: 'access', detail: `El proveedor deniega el acceso (HTTP ${code}). Puede que la cuenta haya caducado o tenga las conexiones ocupadas.` });
+              else if (code && code >= 400) set({ kind: 'error', cause: 'network', detail: `La emisión respondió HTTP ${code}.` });
+              else set({ kind: 'error', cause: 'network', detail: 'El servidor no deja que una web lea esta emisión (CORS) o no responde. Ábrela en VLC.' });
+            } else if (/hvc1|hev1|hevc/i.test(codec) || detail === mpegts.ErrorDetails.MEDIA_CODEC_UNSUPPORTED || detail === mpegts.ErrorDetails.MEDIA_FORMAT_UNSUPPORTED) {
+              set({ kind: 'error', cause: 'compat', detail: 'Este canal usa un formato de vídeo o audio que el navegador no decodifica (por ejemplo HEVC o AC-3). En VLC se ve.' });
+            } else set({ kind: 'error', cause: 'compat', detail: 'El navegador no pudo decodificar esta emisión (suele ser vídeo HEVC/H.265 o audio AC-3). En VLC se ve.' });
+          });
+          p.attachMediaElement(video);
+          p.load();
+          (p.play() as Promise<void> | undefined)?.catch?.(() => undefined);
+        })
+        .catch(() => set({ kind: 'error', cause: 'network', detail: 'No se pudo cargar el reproductor MPEG-TS.' }));
+    };
+
+    const isTs = source.format === 'ts' || /\.ts(\?|$)/i.test(url);
+    const isHls = !isTs && (source.format === 'hls' || /\.m3u8(\?|$)/i.test(url));
+    if (isTs) {
+      startTs();
+    } else if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
       import('hls.js')
         .then(({ default: Hls }) => {
           if (!alive) return;
@@ -83,11 +133,18 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
             set({ kind: 'error', cause: 'compat', detail: 'Este navegador no admite HLS.' });
             return;
           }
-          const h = new Hls({ enableWorker: true, lowLatencyMode: true });
+          const h = new Hls({ enableWorker: true, lowLatencyMode: true, manifestLoadingTimeOut: 8000 });
           hls = h;
           let recovered = false;
           h.on(Hls.Events.ERROR, (_e, data) => {
             if (!data.fatal) return;
+            // Sin extensión clara: si no era una lista HLS, probablemente sea MPEG-TS directo
+            if (source.tryTs && (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR || data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT)) {
+              h.destroy();
+              hls = null;
+              startTs();
+              return;
+            }
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
               recovered = true;
               h.recoverMediaError();
@@ -112,6 +169,14 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
       video.load();
     }
 
+    // Se oye pero no se ve: vídeo en un códec que el navegador no decodifica (HEVC…)
+    const noPicture = window.setTimeout(() => {
+      if (!failed && playingSeen && video.videoWidth === 0 && source.tryTs !== undefined) {
+        failed = true;
+        set({ kind: 'error', cause: 'compat', detail: 'Se recibe la emisión pero sin imagen: el vídeo va en un formato (como HEVC/H.265) que este navegador no decodifica. En VLC se ve.' });
+      }
+    }, 6000);
+
     return () => {
       alive = false;
       video.removeEventListener('loadedmetadata', onMeta);
@@ -119,6 +184,16 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
       video.removeEventListener('timeupdate', onTime);
       video.removeEventListener('error', onError);
       hls?.destroy();
+      clearTimeout(noPicture);
+      if (ts) {
+        try {
+          ts.unload();
+          ts.detachMediaElement();
+          ts.destroy();
+        } catch {
+          /* ya destruido */
+        }
+      }
       video.pause();
       video.removeAttribute('src');
       video.load();
