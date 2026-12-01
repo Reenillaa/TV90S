@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import type { Sport } from '../lib/types';
 import { IconFootball, IconLibrary, IconOffline, IconSoccer, IconTv } from './icons';
 
-export function Header({ sport, onSport }: { sport: Sport | null; onSport: (s: Sport) => void }) {
+export function Header({ sport, onSport, tvActive }: { sport: Sport | null; onSport: (s: Sport) => void; tvActive?: boolean }) {
   const { pending, doubts, online, offlineSnapshot } = useStore();
   const attention = pending.length + doubts.length;
   const [scrolled, setScrolled] = useState(false);
@@ -42,6 +42,10 @@ export function Header({ sport, onSport }: { sport: Sport | null; onSport: (s: S
             </a>
           ))}
         </nav>
+        <a className="icon-btn tv-link" href={hrefFor({ name: 'tv' })} aria-current={tvActive ? 'page' : undefined} aria-label="TV" data-testid="tv-link">
+          <IconTv />
+          <span className="label">TV</span>
+        </a>
         <a className="icon-btn" href={hrefFor({ name: 'catalog' })} data-count={attention || undefined} aria-label={attention ? `Catálogo, ${attention} avisos` : 'Catálogo'}>
           <IconLibrary />
           <span className="label">Catálogo</span>

@@ -7,7 +7,8 @@ export type Route =
   | { name: 'standings'; sport: Sport; comp?: string }
   | { name: 'map'; sport: Sport; comp?: string }
   | { name: 'match'; id: string }
-  | { name: 'catalog'; tab?: string };
+  | { name: 'catalog'; tab?: string }
+  | { name: 'tv' };
 
 /**
  * #/                         NFL, partidos
@@ -23,6 +24,7 @@ export function parseHash(hash: string): Route {
   const [head, a, b] = parts;
   if (head === 'partido' && a) return { name: 'match', id: a };
   if (head === 'catalogo') return { name: 'catalog', tab: a };
+  if (head === 'tv') return { name: 'tv' };
   if (head === 'futbol') {
     if (a === 'clasificacion') return { name: 'standings', sport: 'futbol', comp: compById(b)?.sport === 'futbol' ? b : 'esp.1' };
     if (a === 'mapa') return { name: 'map', sport: 'futbol', comp: compById(b)?.sport === 'futbol' ? b : 'esp.1' };
@@ -39,6 +41,8 @@ export function hrefFor(route: Route): string {
       return `#/partido/${encodeURIComponent(route.id)}`;
     case 'catalog':
       return route.tab ? `#/catalogo/${route.tab}` : '#/catalogo';
+    case 'tv':
+      return '#/tv';
     case 'standings':
       return route.sport === 'nfl' ? '#/nfl/clasificacion' : `#/futbol/clasificacion/${route.comp ?? 'esp.1'}`;
     case 'map':

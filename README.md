@@ -101,6 +101,14 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 - **Lo que no se incluye:** listas de webs de retransmisión o de partidos completos sin derechos (por ejemplo, la sección de deportes en directo de FMHY, nfl-video.com o los foros de Rojadirecta).
 - **Pruebas:** usan respuestas reales de ESPN grabadas el 30-11-2026 (`tests/fixtures/espn`).
 
+## Tele90 TV (listas de canales)
+
+- Botón **TV** en la cabecera. Admite listas M3U, el formato estándar de VLC o Kodi, por dirección https o desde un archivo. Se guardan en IndexedDB.
+- Sugerencia de inicio: los canales de Brasil que emiten en abierto por internet, de la lista pública de [iptv-org](https://github.com/iptv-org/iptv) (`countries/br.m3u`).
+- Televisor con LED de canal y zapping (CH ▲ y CH ▼ o las flechas), guía con buscador, categorías traducidas y favoritos. La app recuerda el último canal.
+- Solo se pueden ver emisiones https (un navegador no reproduce http dentro de una web segura): las demás se descartan y se dice cuántas. Algunos canales tampoco se dejan ver desde una web por permisos del servidor (CORS), región o formato; en ese caso, «Siguiente canal».
+- No hay acceso con usuario y contraseña de proveedores ni cruce automático con partidos.
+
 ## Animaciones
 
 Todas salen de la metáfora del televisor y se apagan con «reducir movimiento»:
@@ -150,7 +158,7 @@ No hace falta tocar el dominio raíz, `www`, los nameservers, el correo ni los a
 
 ## Qué se probó y qué depende de cada proveedor
 
-Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 65 de 65 (también 2 veces seguidas: 130 de 130) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
+Pruebas Playwright en Chromium, en escritorio (1440×900) y en móvil (Pixel 7). Pasan 69 de 69 (también 2 veces seguidas: 138 de 138) (5 más se omiten a propósito porque solo aplican a escritorio o solo a móvil). La suite anterior también pasó 3 veces seguidas sin fallos:
 
 - En móvil, el primer partido se ve y se abre desde la primera pantalla.
 - En móvil, el arrastre táctil cambia de partido sin mover la página, el arrastre vertical sobre la galería desplaza la página y tocar la pantalla central abre la ficha.

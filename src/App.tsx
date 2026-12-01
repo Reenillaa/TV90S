@@ -10,6 +10,7 @@ import { Home } from './pages/Home';
 import { MatchPage } from './pages/MatchPage';
 import { StandingsPage } from './pages/StandingsPage';
 import { MapPage } from './pages/MapPage';
+import { TvPage } from './pages/TvPage';
 
 interface ReturnPoint {
   key: string;
@@ -90,7 +91,7 @@ export default function App() {
 
   // Al entrar en una ficha, empezar arriba. Al volver, recuperar scroll, selección y foco.
   useLayoutEffect(() => {
-    if (route.name === 'match' || route.name === 'catalog' || route.name === 'standings' || route.name === 'map') {
+    if (route.name === 'match' || route.name === 'catalog' || route.name === 'standings' || route.name === 'map' || route.name === 'tv') {
       window.scrollTo(0, 0);
       return;
     }
@@ -111,7 +112,7 @@ export default function App() {
 
   return (
     <>
-      <Header sport={sport ?? (route.name === 'catalog' ? null : lastSport)} onSport={(s) => go({ name: 'home', sport: s })} />
+      <Header sport={sport ?? (route.name === 'catalog' || route.name === 'tv' ? null : lastSport)} onSport={(s) => go({ name: 'home', sport: s })} tvActive={route.name === 'tv'} />
       {route.name === 'map' && <MapPage sport={route.sport} comp={route.comp} />}
       {route.name === 'standings' && <StandingsPage sport={route.sport} comp={route.comp} onOpen={(m) => openMatch(m, null, 'standings')} />}
       {route.name === 'home' && (
@@ -133,6 +134,7 @@ export default function App() {
         />
       )}
       {route.name === 'catalog' && <CatalogPage tab={route.tab} />}
+      {route.name === 'tv' && <TvPage />}
     </>
   );
 }

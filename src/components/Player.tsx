@@ -13,6 +13,8 @@ interface Props {
   onState: (s: PlaybackState) => void;
   onTryNext: () => void;
   onRetry: () => void;
+  /** Textos para otros contextos (por ejemplo, la tele: «Siguiente canal»). */
+  labels?: { next?: string; empty?: string; noAlternative?: string };
 }
 
 /** Clasifica un fallo de vídeo. Una respuesta 200 no confirma que haya vídeo reproducible. */
@@ -177,14 +179,14 @@ const ERROR_TITLE = {
   unknown: 'No se pudo reproducir',
 } as const;
 
-export function Player({ source, state, online, attempt, hasAlternative, onState, onTryNext, onRetry }: Props) {
+export function Player({ source, state, online, attempt, hasAlternative, onState, onTryNext, onRetry, labels }: Props) {
   let body;
   if (!source) {
     body = (
       <div className="player-overlay">
         <div className="inner">
-          <h3>Sin fuentes todavía</h3>
-          <p>Añade una fuente a este partido para verlo desde aquí.</p>
+          <h3>{labels?.empty ? 'Sin canal' : 'Sin fuentes todavía'}</h3>
+          <p>{labels?.empty ?? 'Añade una fuente a este partido para verlo desde aquí.'}</p>
         </div>
       </div>
     );
@@ -227,14 +229,14 @@ export function Player({ source, state, online, attempt, hasAlternative, onState
               <div className="actions">
                 <button type="button" className="cta" onClick={onTryNext} disabled={!hasAlternative}>
                   <IconRight />
-                  Probar otra fuente
+                  {labels?.next ?? 'Probar otra fuente'}
                 </button>
                 <button type="button" className="ghost" onClick={onRetry}>
                   <IconRetry />
                   Reintentar
                 </button>
               </div>
-              {!hasAlternative && <p className="note">No quedan fuentes sin fallos en esta ficha.</p>}
+              {!hasAlternative && <p className="note">{labels?.noAlternative ?? 'No quedan fuentes sin fallos en esta ficha.'}</p>}
             </div>
           </div>
         )}
