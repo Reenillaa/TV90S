@@ -6,6 +6,7 @@ import { compById } from '../data/competitions';
 import { favKey } from '../lib/agenda';
 import { pct } from '../lib/live/odds';
 import { useStandings, type LeagueStandings, type NflStandings, type Row } from '../lib/live/standings';
+import { leagueScenarios, nflLeft, nflScenarios, type Scenario } from '../lib/live/scenarios';
 import { useStore } from '../lib/store';
 import { teamLook } from '../lib/teamLook';
 import { fmtDay, fmtTime } from '../lib/time';
@@ -45,6 +46,85 @@ function Odds({ p, team, sport, strong, compact, label }: { p: number; team: Tea
   );
 }
 
+const STATE_ORDER: Record<Scenario['state'], number> = { help: 0, own: 1, clinched: 2, long: 3, eliminated: 4 };
+
+/** Tarjetas de «¿Qué necesita?»: lo que tiene que pasar para que cada uno se clasifique. */
+function Scenarios({ sport, rows, scenarios, title, sub, left }: { sport: Sport; rows: Row[]; scenarios: Map<string, Scenario>; title: string; sub: string; left?: (r: Row) => number }) {
+  const { favTeams } = useStore();
+  const [filter, setFilter] = useState<'pelea' | 'mios' | 'todos'>('pelea');
+  const [open, setOpen] = useState<string | null>(null);
+  const isFav = (r: Row) => favTeams.includes(favKey(sport, r.team));
+  const list = rows
+    .map((r) => ({ r, sc: scenarios.get(r.id) }))
+    .filter((x): x is { r: Row; sc: Scenario } => !!x.sc)
+    .filter(({ r, sc }) => (filter === 'mios' ? isFav(r) : filter === 'pelea' ? sc.state === 'own' || sc.state === 'help' || isFav(r) : true))
+    .sort((a, b) => Number(isFav(b.r)) - Number(isFav(a.r)) || (filter === 'todos' ? 0 : STATE_ORDER[a.sc.state] - STATE_ORDER[b.sc.state]));
+  return (
+    <section className="scenarios" aria-labelledby="escenarios-titulo" data-testid="scenarios">
+      <div className="scn-head">
+        <div>
+          <h2 id="escenarios-titulo">{title}</h2>
+          <p>{sub}</p>
+        </div>
+        <div className="scn-filter" role="group" aria-label="Qué equipos ver">
+          {(
+            [
+              ['pelea', 'En la pelea'],
+              ['mios', 'Mis equipos'],
+              ['todos', 'Todos'],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {k === 'mios' && <IconStar filled={filter === k} />}
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {list.length === 0 ? (
+        <p className="agenda-empty">{filter === 'mios' ? 'Sigue a algún equipo con la estrella para verlo aquí.' : 'Nadie en esta lista.'}</p>
+      ) : (
+        <ul className="scn-grid">
+          {list.map(({ r, sc }, i) => {
+            const look = teamLook(sport, r.team);
+            const expanded = open === r.id;
+            return (
+              <li
+                key={r.id}
+                className="scn-card"
+                data-state={sc.state}
+                data-fav={isFav(r) || undefined}
+                style={{ ['--c1' as string]: look.c1, ['--c2' as string]: look.glow, ['--i' as string]: Math.min(i, 14) }}
+              >
+                <button type="button" className="scn-top" onClick={() => setOpen(expanded ? null : r.id)} aria-expanded={expanded}>
+                  <TeamLogo team={r.team} sport={sport} size={40} />
+                  <span className="scn-name">
+                    <strong>{sport === 'nfl' ? nick(r.team.name, 'nfl') : r.team.name}</strong>
+                    <span className="num">{sport === 'nfl' ? `${record(r)}, quedan ${left ? left(r) : 0}` : `${r.rank}.º, ${r.pts} pts`}</span>
+                  </span>
+                  <span className="scn-tag" data-state={sc.state}>
+                    {sc.tag}
+                  </span>
+                </button>
+                <ul className="scn-lines" data-open={expanded || undefined}>
+                  {sc.lines.map((l, k) => (
+                    <li key={k}>{l}</li>
+                  ))}
+                </ul>
+                {sc.lines.length > 1 && (
+                  <button type="button" className="linkish scn-more" onClick={() => setOpen(expanded ? null : r.id)}>
+                    {expanded ? 'Menos' : 'Ver todo'}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 const record = (r: Row) => `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}`;
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
@@ -67,6 +147,7 @@ function NflView({ data }: { data: NflStandings }) {
     .sort((a, b) => (odds?.get(b.id)?.playoff ?? 0) - (odds?.get(a.id)?.playoff ?? 0) || b.wins - a.wins)
     .slice(0, 4);
   const divisions = [...new Set(rows.map((r) => r.division ?? ''))];
+  const scn = useMemo(() => nflScenarios(data), [data]);
 
   return (
     <>
@@ -132,6 +213,18 @@ function NflView({ data }: { data: NflStandings }) {
           </>
         )}
       </section>
+
+      {odds && (
+        <Scenarios
+          key={`s-${conf}`}
+          sport="nfl"
+          rows={rows}
+          left={(r) => nflLeft(data, r)}
+          scenarios={scn}
+          title={`¿Qué necesita cada uno? (${conf})`}
+          sub="Lo que tiene que pasar para entrar en playoffs: cuentas seguras con lo que queda y lo que sale en las simulaciones."
+        />
+      )}
 
       <section className="divisions" key={`d-${conf}`}>
         {divisions.map((d) => (
@@ -212,6 +305,7 @@ function LeagueView({ data }: { data: LeagueStandings }) {
   const bottomZone = zones.find((z) => z.tone === 'bottom');
   const isUcl = comp.kind === 'ucl';
   const leaderPts = Math.max(1, ...rows.map((r) => r.pts));
+  const scn = useMemo(() => leagueScenarios(data), [data]);
   // Tarjetas de «carrera»: arriba y abajo de la tabla.
   const race = (pick: (id: string) => number, n: number) =>
     odds
@@ -275,6 +369,15 @@ function LeagueView({ data }: { data: LeagueStandings }) {
             ) : null,
           )}
         </div>
+      )}
+      {odds && (
+        <Scenarios
+          sport="futbol"
+          rows={rows}
+          scenarios={scn}
+          title="¿Qué necesita cada uno?"
+          sub={`Puntos que suelen bastar para el título, ${isUcl ? 'el top 8 y el top 24' : 'Europa o la permanencia'}, según lo que queda y las simulaciones.`}
+        />
       )}
       <ul className="zones-legend">
         {zones.map((z) => (
@@ -441,7 +544,7 @@ export function StandingsPage({ sport, comp, onOpen }: { sport: Sport; comp?: st
   const st = useStandings(compId);
   const { data } = useStore();
   return (
-    <main id="contenido" className="standings-page" data-testid="standings-page">
+    <main id="contenido" className="standings-page" data-testid="standings-page" data-sport={sport}>
       <SubNav route={{ name: 'standings', sport, comp: compId }} />
       <div className="st-wrap page-enter" key={compId}>
         {c?.kind === 'cup' ? (

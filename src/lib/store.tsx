@@ -58,6 +58,8 @@ interface StoreValue {
   correct: (c: Correction) => void;
   exportJson: () => string;
   removeEntries: (keys: string[]) => void;
+  /** Partidos extra del calendario (un mes entero): se suman a los de tiempo real sin guardarse. */
+  setCalendarEntries: (entries: Entry[]) => void;
 }
 
 const Ctx = createContext<StoreValue | null>(null);
@@ -82,8 +84,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const live = useLive(liveOn);
   const [favTeams, setFavTeams] = useState<string[]>([]);
   const [idbReady, setIdbReady] = useState(false);
+  const [calendar, setCalendar] = useState<Entry[]>([]);
   // Partidos base: tiempo real si hay datos; la demo si no (o si se elige la demo).
-  const base = useMemo(() => (live.status === 'ok' ? live.entries : live.status === 'loading' ? [] : demo), [live.status, live.entries, demo]);
+  const base = useMemo(() => {
+    if (live.status !== 'ok') return live.status === 'loading' ? [] : demo;
+    const known = new Set(live.entries.map((e) => e.originId));
+    return [...live.entries, ...calendar.filter((e) => !known.has(e.originId))];
+  }, [live.status, live.entries, demo, calendar]);
   const baseRef = useRef(base);
   baseRef.current = base;
   const snapshotSaved = useRef(false);
@@ -334,6 +341,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     correct,
     exportJson,
     removeEntries,
+    setCalendarEntries: setCalendar,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

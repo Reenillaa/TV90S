@@ -140,7 +140,7 @@ export function MapPage({ sport, comp }: { sport: Sport; comp?: string }) {
   const country = COUNTRY[compId];
 
   return (
-    <main id="contenido" className="map-page" data-testid="map-page">
+    <main id="contenido" className="map-page" data-testid="map-page" data-sport={sport}>
       <SubNav route={{ name: 'map', sport, comp: compId }} />
       <div className="st-wrap page-enter" key={compId}>
         <header className="st-head" style={{ ['--accent' as string]: c?.accent ?? '#ffb000' }}>

@@ -97,6 +97,61 @@ test.describe('datos en tiempo real', () => {
     await expect(page.locator('.st-row[data-podium="1"]')).toContainText('Barcelona');
   });
 
+  test('qué necesita cada uno: escenarios de playoffs (NFL) y de liga', async ({ page }) => {
+    await page.goto('/#/nfl/clasificacion');
+    const scn = page.getByTestId('scenarios');
+    await expect(scn).toContainText('¿Qué necesita cada uno? (AFC)');
+    await scn.getByRole('button', { name: 'Todos' }).click();
+    await expect(scn.locator('.scn-card')).toHaveCount(16);
+    await expect(scn.locator('.scn-card', { hasText: 'Bills' }).locator('.scn-tag')).toHaveText(/Campeón de división|Clasificado|Depende de sí mismo/);
+    await expect(scn.locator('.scn-card[data-state="eliminated"]').first()).toContainText('ya hay 7 equipos');
+
+    await page.goto('/#/futbol/clasificacion/esp.1');
+    await scn.getByRole('button', { name: 'Todos' }).click();
+    await expect(scn.locator('.scn-card')).toHaveCount(20);
+    const barca = scn.locator('.scn-card', { hasText: 'Barcelona' });
+    await expect(barca.locator('.scn-tag')).toHaveText('Favorito');
+    await expect(barca).toContainText('el título');
+    await expect(scn.locator('.scn-card', { hasText: 'Málaga' })).toContainText('la permanencia');
+  });
+
+  test('los partidos de Copa del Rey se distinguen: escudo, color y banda de Copa', async ({ page }) => {
+    await page.goto('/#/futbol');
+    await page.getByTestId('mode-proximos').click();
+    const cup = page.locator('.tv-screen[data-comp-kind="cup"]').first();
+    await expect(cup).toBeVisible();
+    await expect(cup.locator('.comp-badge')).toHaveAttribute('data-comp', 'esp.copa_del_rey');
+    await expect(cup.locator('.comp-badge img')).toHaveAttribute('src', /leaguelogos\/soccer\/500-dark\/80\.png/);
+    await expect(page.locator('.agenda-item[data-comp-kind="cup"]').first()).toBeVisible();
+  });
+
+  test('calendario: el mes con los partidos de cada día y su competición', async ({ page }) => {
+    await page.goto('/#/calendario/futbol/2026-12');
+    await expect(page.getByTestId('calendar-page')).toBeVisible();
+    await page.locator('.cal-cell[data-day="2026-12-01"]').click();
+    const day = page.getByTestId('cal-day');
+    await expect(day).toContainText('1 de diciembre');
+    await expect(day).toContainText('Antequera CF');
+    await expect(day.locator('.comp-badge[data-comp="esp.copa_del_rey"]').first()).toBeVisible();
+    await page.locator('.cal-comps .comp-chip[data-comp="esp.1"]').click();
+    await expect(day).not.toContainText('Antequera CF');
+    await page.getByTestId('cal-next').click();
+    await expect(page).toHaveURL(/calendario\/futbol\/2027-01/);
+  });
+
+  test('mis equipos: elegir favoritos desde su escudo y verlos en el calendario', async ({ page }) => {
+    await page.goto('/#/equipos/futbol');
+    await page.getByTestId('teams-search').fill('barce');
+    await page.getByRole('button', { name: 'Seguir a Barcelona' }).click();
+    await expect(page.getByTestId('fav-strip')).toContainText('Barcelona');
+    await page.reload();
+    await expect(page.getByTestId('fav-strip')).toContainText('Barcelona');
+    // Desde el menú, al calendario
+    await page.getByTestId('menu-btn').click();
+    await page.getByTestId('menu').getByRole('link', { name: /Calendario/ }).first().click();
+    await expect(page.getByTestId('calendar-page')).toBeVisible();
+  });
+
   test('un partido terminado ofrece el resumen del canal oficial y la ficha de ESPN', async ({ page }) => {
     await page.goto('/');
     await page.getByTestId('hero-cta').click();

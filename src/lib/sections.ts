@@ -29,15 +29,19 @@ export type SectionMap = Record<string, SectionPick>;
 export interface Section {
   id: string;
   label: string;
+  /** Color de la competición (o del deporte). */
+  accent: string;
+  /** Competición cuyo escudo se enseña. */
+  logo?: string;
   /** Las competiciones de fútbol cuelgan de «futbol». */
   parent?: string;
 }
 
 /** Apartados en los que se puede fijar un canal: deporte entero y cada competición. */
 export const SECTIONS: Section[] = [
-  { id: 'nfl', label: 'NFL' },
-  { id: 'futbol', label: 'Fútbol (todo)' },
-  ...compsOf('futbol').map((c) => ({ id: c.id, label: c.short, parent: 'futbol' })),
+  { id: 'nfl', label: 'NFL', accent: '#2b5fd9', logo: 'nfl' },
+  { id: 'futbol', label: 'Fútbol (todo)', accent: '#2ecc71' },
+  ...compsOf('futbol').map((c) => ({ id: c.id, label: c.short, parent: 'futbol', accent: c.accent, logo: c.id })),
 ];
 
 export const sectionLabel = (id: string) => SECTIONS.find((s) => s.id === id)?.label ?? id;

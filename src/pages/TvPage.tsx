@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { IconExternal, IconStar, IconTv, IconUpload } from '../components/icons';
+import { IconCalendar, IconExternal, IconLibrary, IconStar, IconTv, IconUpload } from '../components/icons';
 import { Player } from '../components/Player';
 import { fmtHour, looksXmltv, nowNext, openText, useGuides, type Guide, type Prog } from '../lib/epg';
 import { externalOpeners, groupName, looksM3U, playableHere, singleM3U, useTv, type Channel, type Playlist } from '../lib/iptv';
@@ -7,6 +7,7 @@ import { DEFAULT_PROFILE, exportProfile, readBackup, useProfiles, writeBackup, t
 import { useStore } from '../lib/store';
 import type { PlaybackState, Source } from '../lib/types';
 import { guessFormat } from '../lib/url';
+import { CompLogo } from '../components/SubNav';
 import { pickFromChannel, SECTIONS, useSections, type SectionMap, type SectionPick } from '../lib/sections';
 
 const lastKey = (pid: string) => (pid === DEFAULT_PROFILE ? 'tele90:tv-ultimo' : `tele90:tv-ultimo:${pid}`);
@@ -287,9 +288,12 @@ function SectionsPanel({ lists, map, onSet, current, currentList }: { lists: Pla
             const inherited = !pick && sec.parent ? map[sec.parent] : undefined;
             const open = editing === sec.id;
             return (
-              <li key={sec.id} className="tv-sec-row" data-child={sec.parent ? true : undefined} data-set={pick ? true : undefined} data-section={sec.id}>
+              <li key={sec.id} className="tv-sec-row" data-child={sec.parent ? true : undefined} data-set={pick ? true : undefined} data-section={sec.id} style={{ ['--accent' as string]: sec.accent }}>
                 <div className="tv-sec-main">
-                  <strong className="tv-sec-label">{sec.label}</strong>
+                  <strong className="tv-sec-label">
+                    {sec.logo ? <CompLogo id={sec.logo} size={26} /> : <span className="tv-sec-dot" aria-hidden="true" />}
+                    {sec.label}
+                  </strong>
                   <span className="tv-sec-pick">
                     {pick ? (
                       <>
@@ -376,7 +380,16 @@ function PinToSections({ channel, list, map, onSet }: { channel: Channel; list?:
         {SECTIONS.map((sec) => {
           const on = map[sec.id]?.channelId === channel.id;
           return (
-            <button key={sec.id} type="button" className="chip" aria-pressed={on} onClick={() => onSet(sec.id, on ? null : pickFromChannel(channel, list?.name))} data-section={sec.id}>
+            <button
+              key={sec.id}
+              type="button"
+              className="chip sec-chip"
+              aria-pressed={on}
+              onClick={() => onSet(sec.id, on ? null : pickFromChannel(channel, list?.name))}
+              data-section={sec.id}
+              style={{ ['--accent' as string]: sec.accent }}
+            >
+              {sec.logo && <CompLogo id={sec.logo} size={18} />}
               {sec.label}
             </button>
           );
@@ -388,12 +401,153 @@ function PinToSections({ channel, list, map, onSet }: { channel: Channel; list?:
 
 type GuideRow = { key: string; id: string; name: string; icon?: string; progs: Prog[] };
 
+/** Color estable por tipo de programa (deportes, cine, noticias…). */
+const GENRE: [RegExp, string][] = [
+  [/deport|sport|fútbol|futbol|f[uú]tbol|baloncesto|nfl|liga|tenis|motor/i, '#2ecc71'],
+  [/cine|pel[ií]cula|movie|film/i, '#c77dff'],
+  [/noticia|news|informativo|telediario/i, '#3fb6ff'],
+  [/serie|series|drama|comedia/i, '#ff8fc7'],
+  [/infantil|kids|niños|animaci/i, '#ffd25a'],
+  [/document|naturaleza|ciencia|historia/i, '#5ee0c8'],
+  [/música|musica|music|concierto/i, '#ff8a4c'],
+  [/entreten|concurso|reality|magaz|show/i, '#ffb000'],
+];
+const genreColor = (p: Prog) => GENRE.find(([re]) => re.test(`${p.c ?? ''} ${p.st ?? ''}`))?.[1] ?? '#8a8f98';
+
+const PPM = 4; // píxeles por minuto
+const SPAN = 5 * 60; // minutos visibles
+
+/** Parrilla: canales en filas, horas en columnas y una línea en «ahora». */
+function GuideGrid({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number; mine: Map<Prog[], Channel>; onWatch: (c: Channel) => void }) {
+  const [offset, setOffset] = useState(0); // en medias horas
+  const [sel, setSel] = useState<{ row: GuideRow; p: Prog } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const start = Math.floor(now / 1_800_000) * 1_800_000 - 1_800_000 + offset * 1_800_000;
+  const end = start + SPAN * 60_000;
+  const width = SPAN * PPM;
+  const x = (t: number) => ((Math.min(Math.max(t, start), end) - start) / 60_000) * PPM;
+  const marks = Array.from({ length: SPAN / 30 + 1 }, (_, i) => start + i * 1_800_000);
+  const nowX = now >= start && now <= end ? x(now) : null;
+  useEffect(() => {
+    // Al abrir, que el «ahora» quede a la vista
+    const el = scroller.current;
+    if (el && nowX !== null) el.scrollLeft = Math.max(0, nowX - 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offset]);
+  return (
+    <div className="grid-guide" data-testid="tv-grid">
+      <div className="grid-nav">
+        <button type="button" className="small-btn" onClick={() => setOffset((o) => o - 4)} aria-label="Dos horas antes">
+          ◀ Antes
+        </button>
+        <button type="button" className="small-btn primary" onClick={() => setOffset(0)} disabled={offset === 0}>
+          Ahora
+        </button>
+        <button type="button" className="small-btn" onClick={() => setOffset((o) => Math.min(60, o + 4))} aria-label="Dos horas después">
+          Después ▶
+        </button>
+        <span className="grid-legend" aria-hidden="true">
+          {[
+            ['Deportes', '#2ecc71'],
+            ['Cine', '#c77dff'],
+            ['Noticias', '#3fb6ff'],
+            ['Series', '#ff8fc7'],
+            ['Otros', '#8a8f98'],
+          ].map(([l, c]) => (
+            <span key={l} style={{ ['--g' as string]: c }}>
+              {l}
+            </span>
+          ))}
+        </span>
+      </div>
+      <div className="grid-scroll" ref={scroller}>
+        <div className="grid-inner" style={{ ['--w' as string]: `${width}px` }}>
+          <div className="grid-times">
+            <span className="grid-corner" />
+            <div className="grid-axis" style={{ width }}>
+              {marks.map((m) => (
+                <span key={m} style={{ left: x(m) }} className="num">
+                  {fmtHour(m)}
+                </span>
+              ))}
+            </div>
+          </div>
+          {rows.map((r) => {
+            const ch = mine.get(r.progs);
+            const visible = r.progs.filter((p) => p.e > start && p.s < end);
+            return (
+              <div className="grid-row" key={r.key} data-mine={ch ? true : undefined}>
+                <button type="button" className="grid-ch" onClick={() => ch && onWatch(ch)} disabled={!ch} title={ch ? `Ver ${r.name}` : 'Solo guía: añade una lista que lo tenga'}>
+                  <span className="tv-ch-logo">{r.icon ? <img src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                  <span className="grid-ch-name">{r.name}</span>
+                  {ch && <span className="grid-play" aria-hidden="true">▶</span>}
+                </button>
+                <div className="grid-track" style={{ width }}>
+                  {visible.map((p) => {
+                    const left = x(p.s);
+                    const w = Math.max(2, x(p.e) - left);
+                    const live = p.s <= now && p.e > now;
+                    const pct = live ? ((now - p.s) / (p.e - p.s)) * 100 : 0;
+                    return (
+                      <button
+                        type="button"
+                        key={p.s}
+                        className="grid-prog"
+                        data-live={live || undefined}
+                        data-past={p.e <= now || undefined}
+                        data-sel={sel?.p === p || undefined}
+                        style={{ left, width: w, ['--g' as string]: genreColor(p), ['--pct' as string]: `${pct}%` }}
+                        onClick={() => setSel(sel?.p === p ? null : { row: r, p })}
+                        title={`${fmtHour(p.s)} ${p.t}`}
+                      >
+                        <strong>{p.t}</strong>
+                        {w > 70 && <span className="num">{fmtHour(p.s)}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+          {nowX !== null && <span className="grid-now" style={{ left: `calc(var(--chw) + ${nowX}px)` }} aria-hidden="true" />}
+        </div>
+      </div>
+      {sel && (
+        <div className="grid-detail" style={{ ['--g' as string]: genreColor(sel.p) }} data-testid="tv-grid-detail">
+          {sel.p.i && <img className="tv-full-poster" src={sel.p.i} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+          <div>
+            <span className="tv-epg-tag">{sel.row.name}</span>
+            <strong>{sel.p.t}</strong>
+            <span className="tv-epg-time num">
+              {fmtHour(sel.p.s)} – {fmtHour(sel.p.e)}
+              {sel.p.c ? ` · ${sel.p.c}` : ''}
+            </span>
+            {sel.p.st && <span className="tv-epg-time">{sel.p.st}</span>}
+            {sel.p.d && <p>{sel.p.d}</p>}
+            {mine.get(sel.row.progs) ? (
+              <button type="button" className="small-btn primary" onClick={() => onWatch(mine.get(sel.row.progs)!)}>
+                Ver {sel.row.name}
+              </button>
+            ) : (
+              <span className="tv-full-nostream">Solo guía</span>
+            )}
+          </div>
+          <button type="button" className="icon-btn round grid-close" onClick={() => setSel(null)} aria-label="Cerrar">
+            ✕
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Toda la programación: cada canal de las guías, esté o no en tus listas. */
 function FullGuide({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number; mine: Map<Prog[], Channel>; onWatch: (c: Channel) => void }) {
   const [q, setQ] = useState('');
   const [only, setOnly] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [limit, setLimit] = useState(80);
+  const [view, setView] = useState<'parrilla' | 'lista'>('parrilla');
   const shown = useMemo(() => {
     const k = q.trim().toLowerCase();
     return rows.filter((r) => (!only || mine.has(r.progs)) && (!k || r.name.toLowerCase().includes(k) || nowNext(r.progs, now).now?.t.toLowerCase().includes(k)));
@@ -411,8 +565,18 @@ function FullGuide({ rows, now, mine, onWatch }: { rows: GuideRow[]; now: number
         <button type="button" className="chip" aria-pressed={only} onClick={() => setOnly((v) => !v)}>
           Solo los que puedo ver
         </button>
+        <span className="view-switch" role="group" aria-label="Vista">
+          <button type="button" aria-pressed={view === 'parrilla'} onClick={() => setView('parrilla')} data-testid="tv-view-grid">
+            ▦ Parrilla
+          </button>
+          <button type="button" aria-pressed={view === 'lista'} onClick={() => setView('lista')} data-testid="tv-view-list">
+            ☰ Lista
+          </button>
+        </span>
       </div>
-      {shown.length === 0 ? (
+      {shown.length > 0 && view === 'parrilla' ? (
+        <GuideGrid rows={shown.slice(0, limit)} now={now} mine={mine} onWatch={onWatch} />
+      ) : shown.length === 0 ? (
         <p className="agenda-empty">Nada coincide.</p>
       ) : (
         <ul className="tv-full-list">
@@ -1063,10 +1227,10 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
             <IconTv /> Tele
           </button>
           <button type="button" role="tab" aria-selected={activeTab === 'guia'} onClick={() => setTab('guia')} data-testid="tv-mode-guia" disabled={!epg.guides.length}>
-            Programación{epg.guides.length ? <em>{epg.all.length}</em> : null}
+            <IconCalendar /> Programación{epg.guides.length ? <em>{epg.all.length}</em> : null}
           </button>
           <button type="button" role="tab" aria-selected={activeTab === 'listas'} onClick={() => setTab('listas')} data-testid="tv-tab-listas">
-            Listas y perfil
+            <IconLibrary /> Listas y perfil
           </button>
         </nav>
 

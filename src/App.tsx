@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom';
 import { Header } from './components/Header';
 import { useReducedMotion, withViewTransition } from './lib/env';
+import { useMotion } from './lib/motion';
 import { hrefFor, parseHash, type Route } from './lib/router';
 import { useStore } from './lib/store';
 import type { Match, Sport } from './lib/types';
@@ -11,6 +12,8 @@ import { MatchPage } from './pages/MatchPage';
 import { StandingsPage } from './pages/StandingsPage';
 import { MapPage } from './pages/MapPage';
 import { TvPage } from './pages/TvPage';
+import { CalendarPage } from './pages/CalendarPage';
+import { TeamsPage } from './pages/TeamsPage';
 
 interface ReturnPoint {
   key: string;
@@ -37,6 +40,7 @@ const writeSession = (k: string, v: unknown) => {
 
 export default function App() {
   const reduced = useReducedMotion();
+  useMotion(reduced);
   const { matches, ready } = useStore();
   const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
   const [lastSport, setLastSport] = useState<Sport>(() => (route.name === 'home' || route.name === 'standings' || route.name === 'map' ? route.sport : 'nfl'));
@@ -91,7 +95,7 @@ export default function App() {
 
   // Al entrar en una ficha, empezar arriba. Al volver, recuperar scroll, selección y foco.
   useLayoutEffect(() => {
-    if (route.name === 'match' || route.name === 'catalog' || route.name === 'standings' || route.name === 'map' || route.name === 'tv') {
+    if (route.name === 'match' || route.name === 'catalog' || route.name === 'standings' || route.name === 'map' || route.name === 'tv' || route.name === 'calendar' || route.name === 'teams') {
       window.scrollTo(0, 0);
       return;
     }
@@ -112,7 +116,12 @@ export default function App() {
 
   return (
     <>
-      <Header sport={sport ?? (route.name === 'catalog' || route.name === 'tv' ? null : lastSport)} onSport={(s) => go({ name: 'home', sport: s })} tvActive={route.name === 'tv'} />
+      <Header
+        sport={sport ?? (route.name === 'catalog' || route.name === 'tv' || route.name === 'calendar' || route.name === 'teams' ? ((route.name === 'calendar' || route.name === 'teams') && route.sport) || null : lastSport)}
+        onSport={(s) => go({ name: 'home', sport: s })}
+        tvActive={route.name === 'tv'}
+        active={route.name === 'calendar' ? 'calendar' : route.name === 'teams' ? 'teams' : route.name === 'catalog' ? 'catalog' : undefined}
+      />
       {route.name === 'map' && <MapPage sport={route.sport} comp={route.comp} />}
       {route.name === 'standings' && <StandingsPage sport={route.sport} comp={route.comp} onOpen={(m) => openMatch(m, null, 'standings')} />}
       {route.name === 'home' && (
@@ -135,6 +144,8 @@ export default function App() {
       )}
       {route.name === 'catalog' && <CatalogPage tab={route.tab} />}
       {route.name === 'tv' && <TvPage />}
+      {route.name === 'calendar' && <CalendarPage sport={route.sport} month={route.month} onOpen={(m) => openMatch(m, null, 'calendar')} />}
+      {route.name === 'teams' && <TeamsPage sport={route.sport} onOpen={(m) => openMatch(m, null, 'teams')} />}
     </>
   );
 }

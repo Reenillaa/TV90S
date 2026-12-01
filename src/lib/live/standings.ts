@@ -59,6 +59,8 @@ export interface NflStandings {
   rows: Row[];
   odds: Map<string, NflOdds> | null;
   remainingGames: number;
+  /** Partidos que le quedan a cada equipo en el calendario usado por la simulación. */
+  left?: Record<string, number>;
   season?: number;
   week?: number;
 }
@@ -158,7 +160,12 @@ export async function loadNfl(): Promise<NflStandings> {
           remaining,
         )
       : null;
-  return { kind: 'nfl', rows, odds, remainingGames: remaining.length, season: year, week };
+  const left: Record<string, number> = {};
+  for (const g of remaining) {
+    left[g.home] = (left[g.home] ?? 0) + 1;
+    left[g.away] = (left[g.away] ?? 0) + 1;
+  }
+  return { kind: 'nfl', rows, odds, remainingGames: remaining.length, left, season: year, week };
 }
 
 function zonesFrom(entries: EspnEntry[], comp: Competition): Zone[] {

@@ -1,18 +1,32 @@
-import { COMPETITIONS, compsOf } from '../data/competitions';
+import { useState } from 'react';
+import { COMPETITIONS, compOf, compsOf } from '../data/competitions';
 import { hrefFor, type Route } from '../lib/router';
 import { useStore } from '../lib/store';
 import { fmtTime } from '../lib/time';
-import type { Sport } from '../lib/types';
-import { IconRetry } from './icons';
+import type { Match, Sport } from '../lib/types';
+import { IconPin, IconRetry, IconTrophy, IconTvMini } from './icons';
 
-/** Escudo de competición (de ESPN cuando hay datos) o monograma con su color. */
+/** Escudo de competición (fijo de ESPN o el que llegue con los datos) o monograma con su color. */
 export function CompLogo({ id, size = 26 }: { id: string; size?: number }) {
   const { data } = useStore();
   const comp = COMPETITIONS.find((c) => c.id === id);
-  const logo = data.logos[id];
+  const logo = comp?.logo ?? data.logos[id];
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <span className="comp-logo" style={{ ['--accent' as string]: comp?.accent ?? '#ffb000', ['--size' as string]: `${size}px` }} aria-hidden="true">
-      {logo ? <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span>{(comp?.short ?? '?').slice(0, 2)}</span>}
+      {logo && broken !== logo ? <img src={logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(logo)} /> : <span>{(comp?.short ?? '?').slice(0, 2)}</span>}
+    </span>
+  );
+}
+
+/** Etiqueta de la competición de un partido, con su escudo y su color. */
+export function CompBadge({ match, size = 18, full = false }: { match: Pick<Match, 'sport' | 'comp' | 'competition'>; size?: number; full?: boolean }) {
+  const comp = compOf(match);
+  if (!comp) return <span className="comp-badge">{match.competition}</span>;
+  return (
+    <span className="comp-badge" data-kind={comp.kind} data-comp={comp.id} style={{ ['--accent' as string]: comp.accent }} title={match.competition}>
+      <CompLogo id={comp.id} size={size} />
+      <span>{full ? match.competition : comp.short}</span>
     </span>
   );
 }
@@ -70,13 +84,13 @@ export function SubNav({ route }: { route: Extract<Route, { name: 'home' | 'stan
         <div className="subnav-tabs" role="tablist" data-view={view}>
           <span className="tab-thumb" aria-hidden="true" />
           <a role="tab" aria-selected={view === 'home'} href={hrefFor({ name: 'home', sport, comp: view !== 'home' && sport === 'futbol' ? active : undefined })}>
-            Partidos
+            <IconTvMini /> Partidos
           </a>
           <a role="tab" aria-selected={view === 'standings'} href={hrefFor({ name: 'standings', sport, comp: compFor })}>
-            Clasificación
+            <IconTrophy /> Clasificación
           </a>
           <a role="tab" aria-selected={view === 'map'} href={hrefFor({ name: 'map', sport, comp: compFor })} data-testid="tab-mapa">
-            Mapa
+            <IconPin /> Mapa
           </a>
         </div>
         <DataStatus />

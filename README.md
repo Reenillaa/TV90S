@@ -117,6 +117,15 @@ Requisitos: Node 22. La navegación usa hash (`#/partido/<id>`), así que refres
 - Algunos canales no se dejan ver desde una web por permisos del servidor (CORS), región o formato; en ese caso, *Siguiente canal*.
 - No hay acceso con usuario y contraseña de proveedores ni cruce automático con partidos.
 
+## Calendario, Mis equipos y menú
+
+- **Menú** (botón ☰ de la cabecera): accesos a TV, Calendario, Mis equipos y Catálogo, cada deporte con sus secciones y todas las competiciones con su escudo.
+- **Calendario** (`#/calendario[/nfl|futbol][/AAAA-MM]`): el mes entero, con los partidos de cada competición que da ESPN (una consulta `scoreboard?dates=AAAAMM` por competición, guardada 3 horas). Cada partido lleva el color de su competición, los días con equipos que sigues llevan estrella y los que tienen algo en directo, un piloto rojo. Se filtra por deporte, competición o «Mis equipos». Al tocar un día salen sus partidos, y cada uno abre su ficha.
+- **Mis equipos** (`#/equipos`): los escudos de cada liga (de ESPN, guardados una semana) para seguir equipos con un toque. Arriba salen los que sigues, con su próximo partido.
+- **Competición de cada partido:** las teles, la agenda, el destacado y la ficha llevan la etiqueta de su competición con su escudo y su color. Las copas (Copa del Rey y Supercopa) llevan además marco dorado, la banda «COPA» y un trofeo. Los escudos de todas las competiciones están fijados, así que salen aunque esa competición no tenga datos ese día.
+- **¿Qué necesita cada uno?** (en la clasificación): para cada equipo, una tarjeta con lo que tiene que pasar. En la NFL, cuántas victorias de las que le quedan necesita para entrar en playoffs casi seguro (9 de cada 10 simulaciones) o la mitad de las veces, si depende de sí mismo o necesita ayuda y a qué rivales le conviene que pierdan. En las ligas, la meta que tiene a tiro (título, Champions, Europa o permanencia), los puntos que suelen bastar y los rivales directos. «Clasificado» y «Eliminado» son cuentas seguras con victorias o puntos (los desempates pueden adelantarlo, nunca retrasarlo).
+- **Programación en parrilla:** canales en filas, horas en columnas, línea roja en «ahora», colores por tipo de programa y ficha al tocar uno. Sigue la vista de lista.
+
 ## Animaciones
 
 Todas salen de la metáfora del televisor y se apagan con «reducir movimiento»:
@@ -129,7 +138,9 @@ Todas salen de la metáfora del televisor y se apagan con «reducir movimiento»
 - **En directo:** onda de emisión alrededor del punto y brillo que recorre la barra de progreso.
 - **Detalles:** remaches en el marcador y un foco de luz que sigue al ratón. Además, la tele activa se eleva al pasar el ratón, los escudos de la agenda se separan al pasar el ratón y la franja de color se dibuja al entrar en pantalla (en navegadores con `animation-timeline`). La cabecera se compacta al hacer scroll.
 
-Solo se anima `transform`, `opacity`, `filter` y `clip-path`.
+- **Parallax e interacción:** el fondo, los rayos y el balón se mueven a distinta velocidad con el scroll y el ratón; un foco de luz sigue al ratón. Las tarjetas (equipos, escenarios, calendario, menú, cuadro de playoffs) y la tele activa se inclinan en 3D hacia el puntero con un reflejo de luz; los botones principales son «magnéticos»; las secciones entran deslizando al aparecer. Todo vive en `src/lib/motion.ts`.
+
+Solo se anima `transform`, `translate`, `opacity`, `filter` y `clip-path`.
 
 ## Colores y escudos de los equipos
 

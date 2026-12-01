@@ -6,6 +6,8 @@ import type { GalleryMode } from '../lib/agenda';
 import { DemoBadge, nick, ProgressBar, RollNumber, StatusBadge, TeamLogo } from './bits';
 import { IconLeft, IconRight } from './icons';
 import { pickForMatch, useSections } from '../lib/sections';
+import { compOf } from '../data/competitions';
+import { CompBadge } from './SubNav';
 
 interface Props {
   sport: Sport;
@@ -218,11 +220,11 @@ export function TvGallery({ sport, matches, mode, onMode, selectedId, reduced, o
                     <path className="base" d="M52 64 Q70 46 88 64 Z" />
                   </svg>
                   <div className="tv-shell">
-                    <div className="tv-screen" data-vt-key={`tv-${m.id}`} style={matchVars(m.sport, m.home, m.away)}>
+                    <div className="tv-screen" data-vt-key={`tv-${m.id}`} data-comp-kind={compOf(m)?.kind} style={{ ...matchVars(m.sport, m.home, m.away), ['--comp' as string]: compOf(m)?.accent ?? 'var(--amber)' }}>
                       <div className="screen-tint" aria-hidden="true" />
                       <div className="screen-content" aria-hidden="true">
                         <div className="screen-top">
-                          <span>{m.competition}</span>
+                          <CompBadge match={m} full size={18} />
                           <StatusBadge match={m} />
                         </div>
                         <div className="screen-teams">

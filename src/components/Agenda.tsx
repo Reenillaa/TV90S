@@ -5,6 +5,8 @@ import type { Match, Sport } from '../lib/types';
 import { matchVars } from '../lib/teamLook';
 import { DemoBadge, scoreText, StatusBadge, TeamLogo } from './bits';
 import { IconStar } from './icons';
+import { compOf } from '../data/competitions';
+import { CompBadge } from './SubNav';
 
 interface Props {
   sport: Sport;
@@ -51,7 +53,7 @@ export function Agenda({ sport, comp, matches, favorites, onToggleFavorite, onOp
                   const fav = favorites.includes(m.id);
                   const score = scoreText(m);
                   return (
-                    <li className="agenda-item" key={m.id} style={matchVars(m.sport, m.home, m.away)}>
+                    <li className="agenda-item" key={m.id} data-comp-kind={compOf(m)?.kind} style={{ ...matchVars(m.sport, m.home, m.away), ['--comp' as string]: compOf(m)?.accent ?? 'var(--amber)' }}>
                       <button type="button" className="agenda-open" data-focus-key={`agenda-${m.id}`} data-vt-key={`agenda-${m.id}`} onClick={(e) => onOpen(m, e.currentTarget)}>
                         <span className="agenda-time num">
                           {fmtTime(m.start)}
@@ -66,7 +68,7 @@ export function Agenda({ sport, comp, matches, favorites, onToggleFavorite, onOp
                             {m.home.name} – {m.away.name}
                           </strong>
                           <span>
-                            {m.competition}
+                            <CompBadge match={m} full size={16} />
                             {m.venue ? `, ${m.venue}` : ''}. {m.sources.length} {m.sources.length === 1 ? 'fuente' : 'fuentes'}
                           </span>
                         </span>

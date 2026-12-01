@@ -4,6 +4,7 @@ import { matchVars, teamLook } from '../lib/teamLook';
 import { favKey } from '../lib/agenda';
 import { IconBack, IconClose, IconPlay, IconPlus, IconStar } from '../components/icons';
 import { Player } from '../components/Player';
+import { CompBadge } from '../components/SubNav';
 import { emptySource, SourceFields, validateSource, type SourceDraft } from '../components/SourceFields';
 import { entrySig, expandEntry } from '../lib/catalog';
 import { useHighlights } from '../lib/live/youtube';
@@ -153,7 +154,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
   };
 
   return (
-    <main id="contenido" className="match-page page-enter" data-testid="match-page">
+    <main id="contenido" className="match-page page-enter" data-testid="match-page" data-sport={match.sport}>
       <div className="match-top">
         <button className="ghost" type="button" onClick={onBack} data-testid="back">
           <IconBack />
@@ -169,7 +170,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
         <div className="match-band" aria-hidden="true" />
         <div className="meta">
           <StatusBadge match={match} />
-          <span>{match.competition}</span>
+          <CompBadge match={match} full size={22} />
           {match.venue && <span>{match.venue}</span>}
           <DemoBadge show={match.demo} />
         </div>

@@ -23,7 +23,29 @@ export interface NflOdds {
   division: number;
   bye: number;
   avgWins: number;
+  /** Victorias finales con las que entra en playoffs la mitad de las veces y 9 de cada 10. */
+  need?: Need;
 }
+
+/** Umbrales de una meta: con p50 se consigue la mitad de las veces; con p90, 9 de cada 10. */
+export interface Need {
+  p50?: number;
+  p90?: number;
+}
+
+/**
+ * A partir de un histograma (cuántas simulaciones acabaron con k y en cuántas se
+ * cumplió la meta), el mínimo k con el que la meta sale al menos con probabilidad q.
+ */
+function threshold(hist: Float64Array, made: Float64Array, q: number, minSamples: number): number | undefined {
+  for (let k = 0; k < hist.length; k++) if (hist[k] >= minSamples && made[k] / hist[k] >= q) return k;
+  return undefined;
+}
+const needOf = (hist: Float64Array, made: Float64Array, minSamples: number, scale = 1): Need => {
+  const a = threshold(hist, made, 0.5, minSamples);
+  const b = threshold(hist, made, 0.9, minSamples);
+  return { p50: a === undefined ? undefined : a / scale, p90: b === undefined ? undefined : b / scale };
+};
 
 /** Normal estándar (Box-Muller) a partir de un generador uniforme. */
 function gauss(rand: () => number) {
@@ -61,6 +83,11 @@ export function simulateNfl(teams: NflTeamIn[], remaining: { home: string; away:
   const rand = rng(teams.reduce((a, t) => a * 31 + t.wins * 7 + t.pf, 7));
   const wins = new Float64Array(n);
   const key = new Float64Array(n);
+  // Histograma de victorias finales (en medias victorias, por los empates) y cuántas acabaron en playoffs.
+  const HB = 2 * 20 + 2;
+  const hist = Array.from({ length: n }, () => new Float64Array(HB));
+  const made = Array.from({ length: n }, () => new Float64Array(HB));
+  const inPo = new Uint8Array(n);
 
   for (let r = 0; r < runs; r++) {
     // La fuerza real de cada equipo es incierta: se perturba en cada simulación.
@@ -78,6 +105,7 @@ export function simulateNfl(teams: NflTeamIn[], remaining: { home: string; away:
       key[i] = wins[i] + rating[i] * 0.001 + rand() * 0.0001;
       cnt.wins[i] += wins[i];
     }
+    inPo.fill(0);
     for (const conf of confs) {
       const winners: number[] = [];
       for (const [, members] of divisions) {
@@ -92,8 +120,16 @@ export function simulateNfl(teams: NflTeamIn[], remaining: { home: string; away:
       const others: number[] = [];
       for (let i = 0; i < n; i++) if (teams[i].conf === conf && !winners.includes(i)) others.push(i);
       others.sort((a, b) => key[b] - key[a]);
-      for (const w of winners) cnt.playoff[w]++;
-      for (const w of others.slice(0, 3)) cnt.playoff[w]++;
+      for (const w of winners) inPo[w] = 1;
+      for (const w of others.slice(0, 3)) inPo[w] = 1;
+    }
+    for (let i = 0; i < n; i++) {
+      const k = Math.min(HB - 1, Math.round(wins[i] * 2));
+      hist[i][k]++;
+      if (inPo[i]) {
+        made[i][k]++;
+        cnt.playoff[i]++;
+      }
     }
   }
   const out = new Map<string, NflOdds>();
@@ -103,6 +139,7 @@ export function simulateNfl(teams: NflTeamIn[], remaining: { home: string; away:
       division: cnt.division[i] / runs,
       bye: cnt.bye[i] / runs,
       avgWins: cnt.wins[i] / runs,
+      need: needOf(hist[i], made[i], Math.max(12, runs * 0.002), 2),
     }),
   );
   return out;
@@ -121,6 +158,8 @@ export interface LeagueOdds {
   second: number;
   bottom: number;
   avgPts: number;
+  /** Puntos finales que suelen bastar para cada meta. */
+  need?: { first: Need; top: Need; topSecond: Need; safe: Need };
 }
 
 export function simulateLeague(teams: LeagueTeamIn[], totalGames: number, zones: { top: number; second: number; bottom: number }, runs = 10000): Map<string, LeagueOdds> {
@@ -138,6 +177,14 @@ export function simulateLeague(teams: LeagueTeamIn[], totalGames: number, zones:
   const cnt = { first: new Float64Array(n), top: new Float64Array(n), second: new Float64Array(n), bottom: new Float64Array(n), pts: new Float64Array(n) };
   const final = new Float64Array(n);
   const order = Array.from({ length: n }, (_, i) => i);
+  const PB = 3 * Math.max(totalGames, ...teams.map((t) => t.gp)) + 4;
+  const mk = () => Array.from({ length: n }, () => new Float64Array(PB));
+  const hist = mk();
+  const madeFirst = mk();
+  const madeTop = mk();
+  const madeTop2 = mk();
+  const madeSafe = mk();
+  const ptsOf = new Int32Array(n);
   for (let r = 0; r < runs; r++) {
     for (let i = 0; i < n; i++) {
       let p = teams[i].pts;
@@ -152,19 +199,38 @@ export function simulateLeague(teams: LeagueTeamIn[], totalGames: number, zones:
         else if (x < pw + pd) p += 1;
       }
       cnt.pts[i] += p;
+      ptsOf[i] = Math.min(PB - 1, p);
+      hist[i][ptsOf[i]]++;
       final[i] = p + teams[i].gd * 0.001 + rand() * 0.0001;
     }
     order.sort((a, b) => final[b] - final[a]);
     for (let pos = 0; pos < n; pos++) {
       const i = order[pos];
-      if (pos === 0) cnt.first[i]++;
+      const k = ptsOf[i];
+      if (pos === 0) {
+        cnt.first[i]++;
+        madeFirst[i][k]++;
+      }
       if (pos < zones.top) cnt.top[i]++;
       else if (pos < zones.top + zones.second) cnt.second[i]++;
+      if (pos < zones.top) madeTop[i][k]++;
+      if (pos < zones.top + zones.second) madeTop2[i][k]++;
       if (zones.bottom && pos >= n - zones.bottom) cnt.bottom[i]++;
+      else madeSafe[i][k]++;
     }
   }
   const out = new Map<string, LeagueOdds>();
-  teams.forEach((t, i) => out.set(t.id, { first: cnt.first[i] / runs, top: cnt.top[i] / runs, second: cnt.second[i] / runs, bottom: cnt.bottom[i] / runs, avgPts: cnt.pts[i] / runs }));
+  const ms = Math.max(12, runs * 0.002);
+  teams.forEach((t, i) =>
+    out.set(t.id, {
+      first: cnt.first[i] / runs,
+      top: cnt.top[i] / runs,
+      second: cnt.second[i] / runs,
+      bottom: cnt.bottom[i] / runs,
+      avgPts: cnt.pts[i] / runs,
+      need: { first: needOf(hist[i], madeFirst[i], ms), top: needOf(hist[i], madeTop[i], ms), topSecond: needOf(hist[i], madeTop2[i], ms), safe: needOf(hist[i], madeSafe[i], ms) },
+    }),
+  );
   return out;
 }
 

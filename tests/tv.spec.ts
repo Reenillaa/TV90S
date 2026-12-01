@@ -203,6 +203,14 @@ test('TV: la programación enseña todos los canales de la guía, quita etiqueta
   await page.getByTestId('tv-mode-guia').click();
   const full = page.getByTestId('tv-full');
   await expect(full).toContainText('3 canales en tus guías · 2 los puedes ver');
+  // Parrilla: canales en filas con sus programas; al tocar uno, su ficha
+  const grid = page.getByTestId('tv-grid');
+  await expect(grid.locator('.grid-row')).toHaveCount(3);
+  await expect(grid.locator('.grid-prog[data-live]').first()).toBeVisible();
+  await grid.locator('.grid-prog', { hasText: 'Telediario T1 E2' }).click();
+  await expect(page.getByTestId('tv-grid-detail')).toContainText('Noticias | ★7/10');
+  await expect(grid.locator('.grid-row').nth(2)).toContainText('Canal Solo Guía');
+  await page.getByTestId('tv-view-list').click();
   const rows = full.locator('.tv-full-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Telediario T1 E2');

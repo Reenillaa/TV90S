@@ -5,6 +5,7 @@ import { useStore } from '../lib/store';
 import { fmtLong, fmtTime } from '../lib/time';
 import type { Match, Sport } from '../lib/types';
 import { BallStage } from './ball/BallStage';
+import { CompBadge } from './SubNav';
 import { countdown, DemoBadge, nick, ProgressBar, RollNumber, sourceSummary, StatusBadge, TeamLogo } from './bits';
 import { IconEmbed, IconExternal, IconPlay, IconSignal } from './icons';
 
@@ -32,7 +33,9 @@ export function Hero({ match, sport, reduced, onOpen }: { match: Match | null; s
             <>
               <div className="board-meta">
                 <StatusBadge match={match} />
-                <span id="destacado-titulo">{match.competition}</span>
+                <span id="destacado-titulo">
+                  <CompBadge match={match} full size={20} />
+                </span>
                 {match.venue && <span className="venue">{match.venue}</span>}
                 {hasFav(match, favTeams) && <span className="badge fav-badge">Equipo que sigues</span>}
                 <DemoBadge show={match.demo} />
