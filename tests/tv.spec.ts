@@ -11,6 +11,10 @@ https://tv.example.org/canal-dos.webm
 http://203.0.113.7:8000/tres
 `;
 
+const tele = (page: import('@playwright/test').Page) => page.getByTestId('tv-tab-tele').click();
+const listas = (page: import('@playwright/test').Page) => page.getByTestId('tv-tab-listas').click();
+const msg = (page: import('@playwright/test').Page) => page.locator('.tv-add [role=status]');
+
 test.beforeEach(async ({ context }) => {
   await blockEspn(context);
   const webm = readFileSync('public/demo/senal-de-prueba.webm');
@@ -29,10 +33,11 @@ test('TV: añadir una lista, sintonizar, zapping, buscar, favoritos y canales ht
   await expect(page.getByText('Canales de Brasil')).toHaveCount(0);
   await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
   await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await expect(page.getByTestId('tv-lists-panel')).toContainText('1 van por http');
+  await page.getByRole('button', { name: 'Ver canales' }).click();
 
   const channels = page.getByTestId('tv-channels').locator('.tv-ch');
   await expect(channels).toHaveCount(3);
-  await expect(page.locator('.panel:not(.tv-add)', { hasText: 'Tus listas' })).toContainText('1 van por http');
   await expect(channels.first()).toContainText('TV Uno');
   await expect(channels.first()).toContainText('Noticias, 720p');
 
@@ -90,6 +95,7 @@ test('TV: si la app se abre por http, los canales http se ven dentro', async ({ 
   await page.goto('/#/tv');
   await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
   await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await tele(page);
   await page.getByTestId('tv-channels').locator('.tv-ch', { hasText: 'TV Tres' }).locator('.tv-ch-main').click();
   await expect(page.getByTestId('tv-outside')).toHaveCount(0);
   await expect(page.getByTestId('video')).toBeVisible();
@@ -125,6 +131,7 @@ test('TV: guía XMLTV comprimida por dirección: ahora y después por tvg-id y p
   await page.getByRole('button', { name: 'Añadir lista' }).click();
   await expect(page.locator('.tv-add [role=status]')).toContainText('Guía «guiatv» cargada: 4 programas de 2 canales');
   await expect(page.getByTestId('tv-guides')).toContainText('2 de 3 canales');
+  await tele(page);
 
   const channels = page.getByTestId('tv-channels').locator('.tv-ch');
   await expect(channels.nth(0).locator('.tv-ch-epg')).toContainText('Telediario & Deportes');
@@ -155,14 +162,15 @@ https://tv.example.org/directo/cuatro.m3u8
 `;
   await page.getByTestId('tv-file').setInputFiles({ name: 'kodi.m3u', mimeType: 'audio/x-mpegurl', buffer: Buffer.from(m3u) });
   await expect(page.locator('.tv-add [role=status]')).toContainText('Lista «kodi» añadida: 2 canales. Trae su propia guía');
+  await expect(page.getByTestId('tv-lists-panel')).toContainText('1 de tipo rtmp');
+  await expect(page.getByRole('button', { name: 'Cargar su guía' })).toBeVisible();
+  await page.getByTestId('tv-file').setInputFiles({ name: 'guia.xml', mimeType: 'text/xml', buffer: Buffer.from(guia()) });
+  await expect(page.locator('.tv-add [role=status]')).toContainText('Guía «guia» cargada');
+
+  await tele(page);
   const channels = page.getByTestId('tv-channels').locator('.tv-ch');
   await expect(channels.nth(0)).toContainText('TV Uno, edición Río');
   await expect(channels.nth(1)).toContainText('cuatro.m3u8');
-  await expect(page.locator('.panel:not(.tv-add)', { hasText: 'Tus listas' })).toContainText('1 de tipo rtmp');
-  await expect(page.getByRole('button', { name: 'Cargar su guía' })).toBeVisible();
-
-  await page.getByTestId('tv-file').setInputFiles({ name: 'guia.xml', mimeType: 'text/xml', buffer: Buffer.from(guia()) });
-  await expect(page.locator('.tv-add [role=status]')).toContainText('Guía «guia» cargada');
   await expect(channels.nth(0).locator('.tv-ch-epg')).toContainText('Telediario');
 });
 
@@ -171,6 +179,8 @@ test('TV: al cambiar de lista con una categoría elegida no se queda vacía', as
   await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
   await page.getByRole('button', { name: 'Añadir lista' }).click();
   await page.getByTestId('tv-file').setInputFiles({ name: 'otra.m3u', mimeType: 'audio/x-mpegurl', buffer: Buffer.from('#EXTM3U\n#EXTINF:-1 group-title="Sports",Deportes 1\nhttps://tv.example.org/d1.webm\n') });
+  await expect(msg(page)).toContainText('Lista «otra»');
+  await tele(page);
   const channels = page.getByTestId('tv-channels').locator('.tv-ch');
   await page.getByRole('button', { name: 'Deportes', exact: true }).click();
   await expect(channels).toHaveCount(1);
@@ -230,6 +240,7 @@ test('TV: emisiones MPEG-TS (listas con output=mpegts) se ven con mpegts.js; las
   await context.route('https://panel.example.org/**', (r) => {
     const u = r.request().url();
     if (u.endsWith('/302')) return r.fulfill({ status: 200, contentType: 'video/mp2t', headers: cors, body: hevc });
+    if (u.endsWith('/303')) return r.fulfill({ status: 200, contentType: 'video/mp2t', headers: cors, body: readFileSync('tests/fixtures/ac3.ts') });
     return r.fulfill({ status: 200, contentType: 'video/mp2t', headers: cors, body: h264 });
   });
   const m3u = `#EXTM3U
@@ -239,9 +250,12 @@ https://panel.example.org/usuario/clave/301
 https://panel.example.org/usuario/clave/302
 #EXTINF:-1 group-title="Directo",Canal sin extensión
 https://panel.example.org/emision/canal
+#EXTINF:-1 group-title="Directo",Canal AC-3
+https://panel.example.org/usuario/clave/303
 `;
   await page.goto('/#/tv');
   await page.getByTestId('tv-file').setInputFiles({ name: 'panel.m3u', mimeType: 'audio/x-mpegurl', buffer: Buffer.from(m3u) });
+  await tele(page);
   const channels = page.getByTestId('tv-channels').locator('.tv-ch');
   const video = page.getByTestId('video');
 
@@ -255,4 +269,87 @@ https://panel.example.org/emision/canal
   await channels.nth(1).locator('.tv-ch-main').click();
   await expect(page.locator('.player-overlay')).toContainText(/HEVC/, { timeout: 15_000 });
   await expect(page.getByTestId('tv-quick')).toContainText('En VLC casi siempre va');
+
+  // Audio AC-3 (no lo decodifica el navegador): se reintenta solo con imagen
+  await channels.nth(3).locator('.tv-ch-main').click();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 15_000 }).toBe(320);
+  await expect(page.getByTestId('tv-noaudio')).toBeVisible();
+  await expect(page.getByTestId('tv-quick')).toContainText('En VLC casi siempre va');
+});
+
+test('TV: mando: arranca solo, recargar, pantalla completa, silencio, flechas y número de canal', async ({ page }) => {
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await tele(page);
+  const channels = page.getByTestId('tv-channels').locator('.tv-ch');
+  await channels.nth(0).locator('.tv-ch-main').click();
+  const video = page.getByTestId('video');
+  // Arranca sin pulsar play (con sonido o, si el navegador no deja, en silencio)
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0), { timeout: 10_000 }).toBe(true);
+  await expect(page.getByTestId('tv-osd')).toContainText('TV Uno');
+
+  // Recargar vuelve a pedir la emisión
+  let hits = 0;
+  page.on('request', (r) => r.url().includes('canal-uno') && hits++);
+  await page.getByTestId('tv-reload').click();
+  await expect.poll(() => hits).toBeGreaterThan(0);
+
+  // Pantalla completa de la tele entera (imagen + mando)
+  await page.getByTestId('tv-fullscreen').click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('tv-set') ?? false)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Salir de pantalla completa' })).toBeVisible();
+  await page.getByRole('button', { name: 'Salir de pantalla completa' }).click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+
+  // Silencio
+  const wasMuted = await video.evaluate((v: HTMLVideoElement) => v.muted);
+  await page.getByTestId('tv-mute').click();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(!wasMuted);
+
+  // Teclado: flecha abajo = siguiente; teclear «2» sintoniza el canal 2
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('tv-led')).toHaveText('CH 002');
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('tv-osd')).toContainText('CH 1__');
+  await expect(page.getByTestId('tv-led')).toHaveText('CH 001', { timeout: 4000 });
+});
+
+test('TV: perfiles separados, que se recuerdan, y copia de seguridad', async ({ page }) => {
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await expect(msg(page)).toContainText('3 canales');
+
+  // Copia de seguridad del perfil inicial
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Descargar copia' }).click();
+  const file = await (await download).path();
+  const backup = JSON.parse(readFileSync(file, 'utf8'));
+  expect(backup.app).toBe('tele90');
+  expect(backup.lists).toHaveLength(1);
+
+  // Perfil nuevo: empieza vacío
+  await page.getByTestId('tv-profile').click();
+  await page.getByLabel('Nombre del nuevo perfil').fill('Brasil');
+  await page.getByRole('button', { name: 'Crear' }).click();
+  await expect(page.getByTestId('tv-profile')).toContainText('Brasil');
+  await expect(page.getByTestId('tv-lists-panel')).toHaveCount(0);
+
+  // Se queda tras recargar
+  await page.reload();
+  await expect(page.getByTestId('tv-profile')).toContainText('Brasil');
+  await expect(page.getByTestId('tv-lists-panel')).toHaveCount(0);
+
+  // Restaurar la copia en este perfil
+  await page.getByTestId('tv-backup-file').setInputFiles({ name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await expect(page.getByTestId('tv-notice')).toContainText('Copia restaurada en «Brasil»: 1 lista');
+  await expect(page.getByTestId('tv-channels').locator('.tv-ch')).toHaveCount(3);
+
+  // Volver al perfil inicial: sigue con su lista
+  await page.getByTestId('tv-profile').click();
+  await page.getByRole('menuitemradio', { name: 'Yo' }).click();
+  await expect(page.getByTestId('tv-profile')).toContainText('Yo');
+  await expect(page.getByTestId('tv-channels').locator('.tv-ch')).toHaveCount(3);
 });

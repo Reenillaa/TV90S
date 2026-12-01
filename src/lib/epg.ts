@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { dbGet, dbSet } from './db';
 import { hash } from './normalize';
 import { streamUrl } from './iptv';
+import { profileKey } from './profiles';
 
 export interface Prog {
   /** Inicio y fin en milisegundos. */
@@ -292,16 +293,25 @@ export const fmtHour = (ms: number) => new Date(ms).toLocaleTimeString('es-ES', 
 
 const STALE = 12 * 3600_000;
 
-export function useGuides() {
+export function useGuides(pid: string) {
+  const key = profileKey(pid, 'tv-epg');
   const [guides, setGuides] = useState<Guide[]>([]);
   const [ready, setReady] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
-    dbGet<Guide[]>('tv-epg').then((g) => {
+    let alive = true;
+    setReady(false);
+    dbGet<Guide[]>(key).then((g) => {
+      if (!alive) return;
       setGuides(g ?? []);
       setReady(true);
     });
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
@@ -309,10 +319,10 @@ export function useGuides() {
   const store = useCallback((g: Guide) => {
     setGuides((prev) => {
       const next = [...prev.filter((p) => p.id !== g.id), g];
-      dbSet('tv-epg', next);
+      dbSet(key, next);
       return next;
     });
-  }, []);
+  }, [key]);
 
   const load = useCallback(
     async (src: string | File, name?: string, onProgress?: (p: ParseProgress) => void, chunks?: AsyncIterable<string>) => {
@@ -334,10 +344,10 @@ export function useGuides() {
   const remove = useCallback((id: string) => {
     setGuides((prev) => {
       const next = prev.filter((g) => g.id !== id);
-      dbSet('tv-epg', next);
+      dbSet(key, next);
       return next;
     });
-  }, []);
+  }, [key]);
 
   // Las guías por dirección se renuevan solas si tienen más de 12 horas.
   useEffect(() => {

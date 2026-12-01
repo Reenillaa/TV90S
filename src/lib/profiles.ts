@@ -1,0 +1,152 @@
+/**
+ * Perfiles de la sección TV: cada uno con sus listas, favoritos y guías. Todo vive en
+ * este navegador (IndexedDB); se pide almacenamiento persistente para que el navegador
+ * no lo borre por falta de espacio, y se puede exportar e importar como copia de seguridad.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { dbGet, dbSet } from './db';
+
+export interface Profile {
+  id: string;
+  name: string;
+  color: string;
+  createdAt: string;
+}
+
+/** El perfil inicial usa las claves de siempre, así nadie pierde lo que ya tenía. */
+export const DEFAULT_PROFILE = 'p-default';
+const CURRENT = 'tele90:perfil';
+export const PROFILE_COLORS = ['#ffb000', '#ff5a4e', '#3fb6ff', '#5ee08a', '#c77dff', '#ff8fc7'];
+
+/** Clave de almacenamiento de un dato para un perfil. */
+export const profileKey = (pid: string, base: string) => (pid === DEFAULT_PROFILE ? base : `${base}:${pid}`);
+
+const readCurrent = () => {
+  try {
+    return localStorage.getItem(CURRENT) ?? DEFAULT_PROFILE;
+  } catch {
+    return DEFAULT_PROFILE;
+  }
+};
+
+export type Persistence = 'si' | 'no' | 'desconocido';
+
+export function useProfiles() {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [current, setCurrent] = useState<string>(readCurrent);
+  const [ready, setReady] = useState(false);
+  const [persisted, setPersisted] = useState<Persistence>('desconocido');
+
+  useEffect(() => {
+    dbGet<Profile[]>('tv-profiles').then((p) => {
+      const list = p?.length ? p : [{ id: DEFAULT_PROFILE, name: 'Yo', color: PROFILE_COLORS[0], createdAt: new Date().toISOString() }];
+      setProfiles(list);
+      if (!p?.length) dbSet('tv-profiles', list);
+      if (!list.some((x) => x.id === readCurrent())) setCurrent(list[0].id);
+      setReady(true);
+    });
+    // Pide al navegador que no borre los datos de esta web aunque le falte espacio
+    const st = navigator.storage;
+    if (st?.persist) {
+      st.persisted()
+        .then((already) => (already ? true : st.persist()))
+        .then((ok) => setPersisted(ok ? 'si' : 'no'))
+        .catch(() => setPersisted('desconocido'));
+    }
+  }, []);
+
+  const save = (next: Profile[]) => {
+    setProfiles(next);
+    dbSet('tv-profiles', next);
+  };
+
+  const select = useCallback((id: string) => {
+    setCurrent(id);
+    try {
+      localStorage.setItem(CURRENT, id);
+    } catch {
+      /* sin almacenamiento */
+    }
+  }, []);
+
+  const create = useCallback(
+    (name: string) => {
+      const p: Profile = { id: 'p-' + Date.now().toString(36), name: name.trim().slice(0, 24) || 'Perfil', color: PROFILE_COLORS[profiles.length % PROFILE_COLORS.length], createdAt: new Date().toISOString() };
+      save([...profiles, p]);
+      select(p.id);
+      return p;
+    },
+    [profiles, select],
+  );
+
+  const rename = useCallback((id: string, name: string) => save(profiles.map((p) => (p.id === id ? { ...p, name: name.trim().slice(0, 24) || p.name } : p))), [profiles]);
+
+  const remove = useCallback(
+    async (id: string) => {
+      const next = profiles.filter((p) => p.id !== id);
+      if (!next.length) return;
+      save(next);
+      for (const base of ['tv-lists', 'tv-favs', 'tv-epg']) await dbSet(profileKey(id, base), undefined);
+      if (current === id) select(next[0].id);
+    },
+    [profiles, current, select],
+  );
+
+  const profile = profiles.find((p) => p.id === current) ?? profiles[0];
+  return { profiles, profile, current: profile?.id ?? current, ready, persisted, select, create, rename, remove };
+}
+
+/** Copia de seguridad de un perfil (las guías se guardan como direcciones y se vuelven a descargar). */
+export interface Backup {
+  app: 'tele90';
+  kind: 'perfil-tv';
+  version: 1;
+  exportedAt: string;
+  profile: { name: string; color: string };
+  lists: unknown[];
+  favs: string[];
+  guideUrls: { name: string; url: string }[];
+}
+
+export async function exportProfile(pid: string, profile: Profile): Promise<Backup> {
+  const [lists, favs, guides] = await Promise.all([
+    dbGet<unknown[]>(profileKey(pid, 'tv-lists')),
+    dbGet<string[]>(profileKey(pid, 'tv-favs')),
+    dbGet<{ name: string; url?: string }[]>(profileKey(pid, 'tv-epg')),
+  ]);
+  return {
+    app: 'tele90',
+    kind: 'perfil-tv',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profile: { name: profile.name, color: profile.color },
+    lists: lists ?? [],
+    favs: favs ?? [],
+    guideUrls: (guides ?? []).filter((g): g is { name: string; url: string } => !!g.url).map((g) => ({ name: g.name, url: g.url })),
+  };
+}
+
+export function readBackup(text: string): Backup {
+  let data: Partial<Backup>;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('El archivo no es una copia de seguridad de Tele90.');
+  }
+  if (data?.app !== 'tele90' || data.kind !== 'perfil-tv' || !Array.isArray(data.lists)) throw new Error('El archivo no es una copia de seguridad de Tele90.');
+  return {
+    app: 'tele90',
+    kind: 'perfil-tv',
+    version: 1,
+    exportedAt: String(data.exportedAt ?? ''),
+    profile: { name: String(data.profile?.name ?? 'Perfil').slice(0, 24), color: /^#[0-9a-f]{6}$/i.test(String(data.profile?.color)) ? String(data.profile!.color) : PROFILE_COLORS[1] },
+    lists: data.lists,
+    favs: Array.isArray(data.favs) ? data.favs.filter((f) => typeof f === 'string') : [],
+    guideUrls: Array.isArray(data.guideUrls) ? data.guideUrls.filter((g) => typeof g?.url === 'string' && /^https?:\/\//.test(g.url)).map((g) => ({ name: String(g.name ?? 'Guía').slice(0, 60), url: g.url })) : [],
+  };
+}
+
+export async function writeBackup(pid: string, b: Backup) {
+  await dbSet(profileKey(pid, 'tv-lists'), b.lists);
+  await dbSet(profileKey(pid, 'tv-favs'), b.favs);
+}

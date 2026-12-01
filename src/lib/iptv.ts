@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { dbGet, dbSet } from './db';
+import { profileKey } from './profiles';
 import { hash } from './normalize';
 import { checkUrl } from './url';
 
@@ -151,21 +152,25 @@ export const groupName = (g: string) => GROUP_ES[g] ?? g;
 
 export const looksM3U = (start: string) => /#EXTM3U|#EXTINF/i.test(start) || /^\s*https?:\/\/\S+\s*$/m.test(start);
 
-export function useTv() {
+export function useTv(pid: string) {
   const [lists, setLists] = useState<Playlist[]>([]);
   const [favs, setFavs] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
+  const kLists = profileKey(pid, 'tv-lists');
+  const kFavs = profileKey(pid, 'tv-favs');
   useEffect(() => {
-    Promise.all([dbGet<Playlist[]>('tv-lists'), dbGet<string[]>('tv-favs')]).then(([l, f]) => {
+    let alive = true;
+    setReady(false);
+    Promise.all([dbGet<Playlist[]>(kLists), dbGet<string[]>(kFavs)]).then(([l, f]) => {
+      if (!alive) return;
       setLists(l ?? []);
       setFavs(f ?? []);
       setReady(true);
     });
-  }, []);
-  const save = useCallback((next: Playlist[]) => {
-    setLists(next);
-    dbSet('tv-lists', next);
-  }, []);
+    return () => {
+      alive = false;
+    };
+  }, [kLists, kFavs]);
   const addList = useCallback(
     (name: string, text: string, url?: string): Playlist => {
       const { channels, skipped, epgUrl } = parseM3U(text);
@@ -173,21 +178,32 @@ export function useTv() {
       const pl: Playlist = { id, name: clean(name).slice(0, 60) || 'Mi lista', url, addedAt: new Date().toISOString(), channels, skipped, epgUrl };
       setLists((prev) => {
         const next = [...prev.filter((p) => p.id !== id), pl];
-        dbSet('tv-lists', next);
+        dbSet(kLists, next);
         return next;
       });
       return pl;
     },
-    [],
+    [kLists],
   );
-  const removeList = useCallback((id: string) => save(lists.filter((l) => l.id !== id)), [lists, save]);
-  const toggleFav = useCallback((id: string) => {
-    setFavs((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
-      dbSet('tv-favs', next);
-      return next;
-    });
-  }, []);
+  const removeList = useCallback(
+    (id: string) =>
+      setLists((prev) => {
+        const next = prev.filter((l) => l.id !== id);
+        dbSet(kLists, next);
+        return next;
+      }),
+    [kLists],
+  );
+  const toggleFav = useCallback(
+    (id: string) => {
+      setFavs((prev) => {
+        const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+        dbSet(kFavs, next);
+        return next;
+      });
+    },
+    [kFavs],
+  );
   return { lists, favs, ready, addList, removeList, toggleFav };
 }
 

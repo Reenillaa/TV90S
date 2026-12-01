@@ -15,6 +15,10 @@ interface Props {
   onRetry: () => void;
   /** Textos para otros contextos (por ejemplo, la tele: «Siguiente canal»). */
   labels?: { next?: string; empty?: string; noAlternative?: string };
+  /** Arrancar solo al elegir la fuente (si el navegador no deja con sonido, en silencio). */
+  autoPlay?: boolean;
+  /** Controles propios del navegador (la tele usa los suyos). */
+  nativeControls?: boolean;
 }
 
 /** Clasifica un fallo de vídeo. Una respuesta 200 no confirma que haya vídeo reproducible. */
@@ -40,7 +44,7 @@ async function classify(url: string, code?: number): Promise<PlaybackState> {
   return { kind: 'error', cause: 'unknown' };
 }
 
-function VideoSource({ source, attempt, onState }: { source: Source; attempt: number; onState: (s: PlaybackState) => void }) {
+function VideoSource({ source, attempt, onState, autoPlay = false, nativeControls = true }: { source: Source; attempt: number; onState: (s: PlaybackState) => void; autoPlay?: boolean; nativeControls?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const cb = useRef(onState);
   cb.current = onState;
@@ -60,7 +64,22 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
     };
     set({ kind: 'loading' });
 
-    const onMeta = () => !failed && set({ kind: 'ready' });
+    /** Reproduce; si el navegador no deja con sonido, prueba en silencio. */
+    const kick = () => {
+      if (!autoPlay || !alive) return;
+      const r = video.play();
+      r?.catch((e: DOMException) => {
+        if (!alive || e?.name !== 'NotAllowedError') return;
+        video.muted = true;
+        video.dispatchEvent(new Event('tele90:muted-autoplay'));
+        video.play().catch(() => undefined);
+      });
+    };
+    const onMeta = () => {
+      if (failed) return;
+      set({ kind: 'ready' });
+      kick();
+    };
     let playingSeen = false;
     const onPlaying = () => {
       playingSeen = true;
@@ -85,6 +104,7 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
     video.addEventListener('error', onError);
 
     /** MPEG-TS en directo (lo habitual en listas IPTV con output=mpegts), con mpegts.js. */
+    let noAudio = false;
     const startTs = () => {
       tsMode = true;
       return import('mpegts.js')
@@ -95,7 +115,7 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
             set({ kind: 'error', cause: 'compat', detail: 'Este navegador no puede reproducir emisiones MPEG-TS. Ábrela en VLC.' });
             return;
           }
-          const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoad: false });
+          const p = mpegts.createPlayer({ type: 'mpegts', isLive: true, url, hasAudio: noAudio ? false : undefined } as Parameters<typeof mpegts.createPlayer>[0], { enableWorker: true, liveBufferLatencyChasing: true, lazyLoad: false });
           ts = p;
           let codec = '';
           p.on(mpegts.Events.MEDIA_INFO, (info: { videoCodec?: string; mimeType?: string }) => {
@@ -103,6 +123,21 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
           });
           p.on(mpegts.Events.ERROR, (type: string, detail: string, info?: { code?: number; msg?: string }) => {
             if (failed) return;
+            // Un audio que el navegador no entiende (AC-3…) tumba toda la emisión: reintentar solo con imagen
+            if (type === mpegts.ErrorTypes.MEDIA_ERROR && !noAudio && !/hvc1|hev1|hevc/i.test(codec)) {
+              noAudio = true;
+              try {
+                p.unload();
+                p.detachMediaElement();
+                p.destroy();
+              } catch {
+                /* ya destruido */
+              }
+              ts = null;
+              video.dispatchEvent(new Event('tele90:no-audio'));
+              startTs();
+              return;
+            }
             failed = true;
             const code = info?.code;
             if (type === mpegts.ErrorTypes.NETWORK_ERROR) {
@@ -115,7 +150,7 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
           });
           p.attachMediaElement(video);
           p.load();
-          (p.play() as Promise<void> | undefined)?.catch?.(() => undefined);
+          kick();
         })
         .catch(() => set({ kind: 'error', cause: 'network', detail: 'No se pudo cargar el reproductor MPEG-TS.' }));
     };
@@ -200,7 +235,7 @@ function VideoSource({ source, attempt, onState }: { source: Source; attempt: nu
     };
   }, [source.url, source.format, attempt]);
 
-  return <video ref={ref} controls playsInline preload="metadata" data-testid="video" aria-label={`Vídeo de ${source.provider}`} />;
+  return <video ref={ref} controls={nativeControls} playsInline preload={autoPlay ? 'auto' : 'metadata'} data-testid="video" aria-label={`Vídeo de ${source.provider}`} />;
 }
 
 function EmbedSource({ source, attempt, onState }: { source: Source; attempt: number; onState: (s: PlaybackState) => void }) {
@@ -254,7 +289,7 @@ const ERROR_TITLE = {
   unknown: 'No se pudo reproducir',
 } as const;
 
-export function Player({ source, state, online, attempt, hasAlternative, onState, onTryNext, onRetry, labels }: Props) {
+export function Player({ source, state, online, attempt, hasAlternative, onState, onTryNext, onRetry, labels, autoPlay, nativeControls }: Props) {
   let body;
   if (!source) {
     body = (
@@ -294,7 +329,7 @@ export function Player({ source, state, online, attempt, hasAlternative, onState
   } else {
     body = (
       <>
-        {source.kind === 'video' ? <VideoSource key={source.id} source={source} attempt={attempt} onState={onState} /> : <EmbedSource key={source.id} source={source} attempt={attempt} onState={onState} />}
+        {source.kind === 'video' ? <VideoSource key={source.id} source={source} attempt={attempt} onState={onState} autoPlay={autoPlay} nativeControls={nativeControls} /> : <EmbedSource key={source.id} source={source} attempt={attempt} onState={onState} />}
         {state?.kind === 'error' && (
           <div className="player-overlay" role="alert" data-testid="player-error">
             <div className="inner">

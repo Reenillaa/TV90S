@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconExternal, IconStar, IconTv, IconUpload } from '../components/icons';
 import { Player } from '../components/Player';
 import { fmtHour, looksXmltv, nowNext, openText, useGuides, type Guide, type Prog } from '../lib/epg';
 import { externalOpeners, groupName, looksM3U, playableHere, singleM3U, useTv, type Channel, type Playlist } from '../lib/iptv';
+import { DEFAULT_PROFILE, exportProfile, readBackup, useProfiles, writeBackup, type Profile } from '../lib/profiles';
 import { useStore } from '../lib/store';
 import type { PlaybackState, Source } from '../lib/types';
 import { guessFormat } from '../lib/url';
 
-const LAST = 'tele90:tv-ultimo';
-const readLast = (): { list?: string; channel?: string } => {
+const lastKey = (pid: string) => (pid === DEFAULT_PROFILE ? 'tele90:tv-ultimo' : `tele90:tv-ultimo:${pid}`);
+const readLast = (pid: string): { list?: string; channel?: string } => {
   try {
-    return JSON.parse(localStorage.getItem(LAST) ?? '{}');
+    return JSON.parse(localStorage.getItem(lastKey(pid)) ?? '{}');
   } catch {
     return {};
   }
@@ -114,16 +115,18 @@ function AddList({
   onGuide,
   status,
   suggestions = [],
+  onWatch,
 }: {
   onList: (name: string, text: string, url?: string) => Playlist;
   onGuide: (src: string | File, name: string, progress: (p: { bytes: number }) => void, chunks: AsyncIterable<string>) => Promise<Guide>;
   status?: (r: Ingest) => string;
   suggestions?: { name: string; url: string }[];
+  onWatch?: () => void;
 }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string; href?: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; href?: string; watch?: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   /** Lee una dirección o archivo y decide si es una lista M3U o una guía XMLTV. */
@@ -158,9 +161,10 @@ function AddList({
       } else {
         throw new Error('Eso no parece una lista M3U ni una guía de programación XMLTV.');
       }
-      setUrl('');
-      setName('');
-      setMsg({ ok: true, text: status?.(result) ?? 'Hecho.' });
+      // Solo se vacía si no has escrito otra cosa mientras se leía
+      if (typeof src === 'string') setUrl((u) => (u.trim() === src ? '' : u));
+      setName((n) => (n.trim() === label ? '' : n));
+      setMsg({ ok: true, text: status?.(result) ?? 'Hecho.', watch: result.kind === 'list' && result.list.channels.length > 0 });
     } catch (e) {
       const blocked = (e as { blocked?: string }).blocked;
       setMsg({ ok: false, text: (e as Error).message, href: blocked });
@@ -216,6 +220,11 @@ function AddList({
       {msg && (
         <p className={msg.ok ? 'field-ok' : 'field-error'} role={msg.ok ? 'status' : 'alert'}>
           {msg.text}
+          {msg.watch && onWatch && (
+            <button type="button" className="small-btn primary tv-watch" onClick={onWatch}>
+              Ver canales
+            </button>
+          )}
           {msg.href && (
             <span className="tv-blocked-help">
               Truco: <a href={msg.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">abre la dirección</a>, se descargará un archivo (a veces se llama
@@ -386,12 +395,257 @@ function EpgNow({ progs, now }: { progs: Prog[] | undefined; now: number }) {
   );
 }
 
+/* ───────────── Mando: iconos ───────────── */
+const I = {
+  reload: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  full: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  exitFull: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  sound: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 10v4h4l5 4V6L8 10H4z" fill="currentColor" />
+      <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  ),
+  mute: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 10v4h4l5 4V6L8 10H4z" fill="currentColor" />
+      <path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  ),
+  play: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8 5l11 7-11 7z" fill="currentColor" />
+    </svg>
+  ),
+  pause: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" />
+    </svg>
+  ),
+};
+
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+type FsVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+const fsElement = () => document.fullscreenElement ?? (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement ?? null;
+
+/* ───────────── Perfiles ───────────── */
+function ProfileSwitch({ profiles, profile, onSelect, onCreate, onManage }: { profiles: Profile[]; profile?: Profile; onSelect: (id: string) => void; onCreate: (name: string) => void; onManage: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener('pointerdown', close);
+    return () => removeEventListener('pointerdown', close);
+  }, [open]);
+  if (!profile) return null;
+  return (
+    <div className="tv-prof" ref={ref}>
+      <button type="button" className="tv-prof-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="tv-profile">
+        <span className="tv-avatar" style={{ background: profile.color }} aria-hidden="true">
+          {profile.name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="tv-prof-name">{profile.name}</span>
+      </button>
+      {open && (
+        <div className="tv-prof-menu" role="menu">
+          <p className="tv-prof-title">¿Quién está viendo?</p>
+          {profiles.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={p.id === profile.id}
+              className="tv-prof-item"
+              onClick={() => {
+                onSelect(p.id);
+                setOpen(false);
+              }}
+            >
+              <span className="tv-avatar" style={{ background: p.color }} aria-hidden="true">
+                {p.name.slice(0, 1).toUpperCase()}
+              </span>
+              {p.name}
+            </button>
+          ))}
+          <form
+            className="tv-prof-new"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!name.trim()) return;
+              onCreate(name);
+              setName('');
+              setOpen(false);
+            }}
+          >
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nuevo perfil" maxLength={24} aria-label="Nombre del nuevo perfil" />
+            <button type="submit" className="small-btn primary" disabled={!name.trim()}>
+              Crear
+            </button>
+          </form>
+          <button
+            type="button"
+            className="tv-prof-manage"
+            onClick={() => {
+              onManage();
+              setOpen(false);
+            }}
+          >
+            Gestionar perfiles y copias de seguridad
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProfilePanel({
+  pid,
+  profiles,
+  profile,
+  persisted,
+  onRename,
+  onRemove,
+  onImported,
+  reloadGuide,
+}: {
+  pid: string;
+  profiles: Profile[];
+  profile: Profile;
+  persisted: string;
+  onRename: (name: string) => void;
+  onRemove: () => void;
+  onImported: (msg: string) => void;
+  reloadGuide: (url: string, name: string) => Promise<unknown>;
+}) {
+  const [name, setName] = useState(profile.name);
+  const [msg, setMsg] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => setName(profile.name), [profile.name]);
+  return (
+    <section className="panel tv-profile-panel" aria-labelledby="tv-perfil-titulo" data-testid="tv-profile-panel">
+      <h2 id="tv-perfil-titulo">Perfil</h2>
+      <p className="sub">
+        Tus listas, favoritos y guías se guardan en este navegador, separados por perfil.{' '}
+        {persisted === 'si'
+          ? 'El navegador ha aceptado guardarlos de forma permanente: no los borrará aunque le falte espacio.'
+          : persisted === 'no'
+            ? 'El navegador no ha confirmado el guardado permanente: haz una copia de seguridad de vez en cuando.'
+            : ''}{' '}
+        Cada navegador y cada dirección (http y https cuentan como webs distintas) tienen sus propios datos: para llevarlos a otro sitio, usa la copia de seguridad.
+      </p>
+      <form
+        className="tv-form tv-prof-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onRename(name);
+          setMsg('Nombre guardado.');
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} aria-label="Nombre del perfil" />
+        <button type="submit" className="small-btn">
+          Renombrar
+        </button>
+        <button
+          type="button"
+          className="small-btn"
+          onClick={async () => {
+            const b = await exportProfile(pid, profile);
+            const blob = new Blob([JSON.stringify(b)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `tele90-perfil-${profile.name.replace(/[^\w-]+/g, '_')}.json`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            setMsg('Copia descargada. Guárdala donde quieras (el archivo incluye las direcciones de tus listas).');
+          }}
+        >
+          Descargar copia
+        </button>
+        <button type="button" className="small-btn" onClick={() => fileRef.current?.click()}>
+          Restaurar copia
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          className="sr-only"
+          data-testid="tv-backup-file"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            try {
+              const b = readBackup(await f.text());
+              await writeBackup(pid, b);
+              for (const g of b.guideUrls) await reloadGuide(g.url, g.name).catch(() => undefined);
+              onImported(`Copia restaurada en «${profile.name}»: ${b.lists.length === 1 ? '1 lista' : `${b.lists.length} listas`}${b.guideUrls.length ? ` y ${b.guideUrls.length} guías` : ''}.`);
+            } catch (err) {
+              setMsg((err as Error).message);
+            }
+          }}
+        />
+        {profiles.length > 1 && (
+          <button
+            type="button"
+            className="small-btn danger"
+            onClick={() => {
+              if (confirm(`¿Borrar el perfil «${profile.name}» y todo lo que tiene?`)) onRemove();
+            }}
+          >
+            Borrar perfil
+          </button>
+        )}
+      </form>
+      {msg && (
+        <p className="field-ok" role="status">
+          {msg}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/* ───────────── Página ───────────── */
 export function TvPage() {
+  const prof = useProfiles();
+  const [importTick, setImportTick] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (!prof.ready) return <main id="contenido" className="tv-page" data-testid="tv-page" />;
+  return (
+    <TvProfileView
+      key={`${prof.current}-${importTick}`}
+      pid={prof.current}
+      prof={prof}
+      notice={notice}
+      onImported={(m) => {
+        setNotice(m);
+        setImportTick((t) => t + 1);
+      }}
+    />
+  );
+}
+
+type Tab = 'tele' | 'guia' | 'listas';
+
+function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: ReturnType<typeof useProfiles>; onImported: (msg: string) => void; notice: string | null }) {
   const { online } = useStore();
-  const { lists, favs, ready, addList, removeList, toggleFav } = useTv();
-  const epg = useGuides();
-  const [mode, setMode] = useState<'tele' | 'guia'>('tele');
-  const last = useMemo(readLast, []);
+  const { lists, favs, ready, addList, removeList, toggleFav } = useTv(pid);
+  const epg = useGuides(pid);
+  const last = useMemo(() => readLast(pid), [pid]);
+  const [tab, setTab] = useState<Tab | null>(null);
   const [listId, setListId] = useState<string | undefined>(last.list);
   const [channelId, setChannelId] = useState<string | undefined>(last.channel);
   const [query, setQuery] = useState('');
@@ -399,12 +653,19 @@ export function TvPage() {
   const [states, setStates] = useState<Record<string, PlaybackState>>({});
   const [attempt, setAttempt] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const setRef = useRef<HTMLDivElement>(null);
+
+  // Sin listas, se empieza en «Listas»; con listas, en la tele.
+  useEffect(() => {
+    if (ready && tab === null) setTab(lists.length ? 'tele' : 'listas');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  const activeTab: Tab = tab ?? (ready && lists.length === 0 ? 'listas' : 'tele');
 
   const list = lists.find((l) => l.id === listId) ?? lists[0];
   useEffect(() => {
     if (list && list.id !== listId) setListId(list.id);
   }, [list, listId]);
-  // Al cambiar de lista, la categoría elegida puede no existir en la nueva
   useEffect(() => {
     setGroup('todos');
     setQuery('');
@@ -425,10 +686,11 @@ export function TvPage() {
   }, [list, activeGroup, query, favs]);
   const mine = useMemo(() => {
     const m = new Map<Prog[], Channel>();
-    for (const l of lists) for (const c of l.channels) {
-      const p = epg.find(c);
-      if (p && !m.has(p)) m.set(p, c);
-    }
+    for (const l of lists)
+      for (const c of l.channels) {
+        const p = epg.find(c);
+        if (p && !m.has(p)) m.set(p, c);
+      }
     return m;
   }, [lists, epg.find]);
   const withGuide = useMemo(() => (list ? list.channels.filter((c) => epg.find(c)).length : 0), [list, epg.find]);
@@ -437,61 +699,237 @@ export function TvPage() {
   const index = current ? visible.findIndex((c) => c.id === current.id) : -1;
   const number = current ? (list?.channels.indexOf(current) ?? 0) + 1 : 0;
 
-  const tune = (c: Channel | undefined) => {
-    if (!c || !list) return;
+  /* ── Mando ── */
+  const [osd, setOsd] = useState(0);
+  const [idle, setIdle] = useState(false);
+  const [isFs, setIsFs] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [autoMuted, setAutoMuted] = useState(false);
+  const [noAudio, setNoAudio] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [digits, setDigits] = useState('');
+  const idleTimer = useRef<number>(0);
+
+  const wake = useCallback(() => {
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 3500);
+  }, []);
+
+  const tune = (c: Channel | undefined, l = list) => {
+    if (!c || !l) return;
     setChannelId(c.id);
     setAttempt(0);
+    setOsd((n) => n + 1);
+    wake();
     try {
-      localStorage.setItem(LAST, JSON.stringify({ list: list.id, channel: c.id }));
+      localStorage.setItem(lastKey(pid), JSON.stringify({ list: l.id, channel: c.id }));
     } catch {
       /* sin almacenamiento */
     }
-    listRef.current?.querySelector<HTMLElement>(`[data-channel="${c.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    // Mover solo la lista de canales (no la página) para que el canal se vea
+    requestAnimationFrame(() => {
+      const box = listRef.current;
+      const el = box?.querySelector<HTMLElement>(`[data-channel="${c.id}"]`);
+      if (!box || !el || box.scrollHeight <= box.clientHeight) return;
+      const top = el.offsetTop;
+      if (top < box.scrollTop) box.scrollTop = top - 4;
+      else if (top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + el.offsetHeight - box.clientHeight + 4;
+    });
   };
   const zap = (dir: 1 | -1) => {
     if (!visible.length) return;
     const i = index < 0 ? (dir === 1 ? 0 : visible.length - 1) : (index + dir + visible.length) % visible.length;
     tune(visible[i]);
   };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-      e.preventDefault();
-      zap(-1);
-    } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
-      e.preventDefault();
-      zap(1);
+  const video = () => setRef.current?.querySelector('video') as FsVideo | null;
+  const reload = () => {
+    setAttempt((a) => a + 1);
+    wake();
+  };
+  const toggleMute = () => {
+    const v = video();
+    if (!v) return;
+    v.muted = !v.muted;
+    if (!v.muted && v.volume === 0) v.volume = 1;
+    setAutoMuted(false);
+  };
+  const togglePlay = () => {
+    const v = video();
+    if (!v) return;
+    if (v.paused) v.play().catch(() => undefined);
+    else v.pause();
+  };
+  const toggleFs = async () => {
+    const el = setRef.current as FsEl | null;
+    if (!el) return;
+    if (fsElement()) {
+      await (document.exitFullscreen?.() ?? (document as Document & { webkitExitFullscreen?: () => void }).webkitExitFullscreen?.());
+      return;
+    }
+    try {
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
+      else video()?.webkitEnterFullscreen?.(); // iPhone: solo el vídeo puede ir a pantalla completa
+      (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })?.lock?.('landscape').catch(() => undefined);
+    } catch {
+      video()?.webkitEnterFullscreen?.();
+    }
+  };
+
+  useEffect(() => {
+    const on = () => setIsFs(fsElement() === setRef.current);
+    document.addEventListener('fullscreenchange', on);
+    document.addEventListener('webkitfullscreenchange', on);
+    return () => {
+      document.removeEventListener('fullscreenchange', on);
+      document.removeEventListener('webkitfullscreenchange', on);
+    };
+  }, []);
+
+  // Estado del vídeo actual (silencio, pausa)
+  useEffect(() => {
+    const v = video();
+    setAutoMuted(false);
+    setNoAudio(false);
+    if (!v) return;
+    const onNoAudio = () => setNoAudio(true);
+    v.addEventListener('tele90:no-audio', onNoAudio);
+    const sync = () => {
+      setMuted(v.muted);
+      setPaused(v.paused);
+    };
+    const onAuto = () => {
+      setAutoMuted(true);
+      sync();
+    };
+    sync();
+    for (const ev of ['volumechange', 'play', 'pause', 'playing']) v.addEventListener(ev, sync);
+    v.addEventListener('tele90:muted-autoplay', onAuto);
+    return () => {
+      for (const ev of ['volumechange', 'play', 'pause', 'playing']) v.removeEventListener(ev, sync);
+      v.removeEventListener('tele90:muted-autoplay', onAuto);
+      v.removeEventListener('tele90:no-audio', onNoAudio);
+    };
+  }, [current?.id, attempt, activeTab]);
+
+  // OSD: nombre del canal unos segundos al cambiar
+  const [osdOn, setOsdOn] = useState(false);
+  useEffect(() => {
+    if (!osd) return;
+    setOsdOn(true);
+    const t = setTimeout(() => setOsdOn(false), 3000);
+    return () => clearTimeout(t);
+  }, [osd]);
+
+  // Marcar un número de canal con el teclado
+  useEffect(() => {
+    if (!digits) return;
+    const t = setTimeout(() => {
+      const n = parseInt(digits, 10);
+      const c = list?.channels[n - 1];
+      if (c) tune(c);
+      setDigits('');
+    }, 1300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [digits]);
+
+  // Teclado: flechas, números, F, M, R, espacio
+  const keyRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => undefined);
+  keyRef.current = (e) => {
+    if (activeTab !== 'tele' || !current) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === 'ArrowUp' || k === 'PageUp' || k === 'ChannelUp') zap(-1);
+    else if (k === 'ArrowDown' || k === 'PageDown' || k === 'ChannelDown') zap(1);
+    else if (k === 'f' || k === 'F') toggleFs();
+    else if (k === 'm' || k === 'M') toggleMute();
+    else if (k === 'r' || k === 'R') reload();
+    else if (k === ' ' && t?.tagName !== 'BUTTON') togglePlay();
+    else if (/^\d$/.test(k)) setDigits((d) => (d + k).slice(-4));
+    else return;
+    e.preventDefault();
+    wake();
+  };
+  useEffect(() => {
+    const on = (e: globalThis.KeyboardEvent) => keyRef.current(e);
+    addEventListener('keydown', on);
+    return () => removeEventListener('keydown', on);
+  }, []);
+
+  // Gestos en la pantalla: deslizar arriba/abajo cambia de canal, toque muestra el mando, doble toque = pantalla completa
+  const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastTap = useRef(0);
+  const onTouchStart = (e: React.TouchEvent) => {
+    const p = e.touches[0];
+    touch.current = { x: p.clientX, y: p.clientY, t: Date.now() };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const s = touch.current;
+    touch.current = null;
+    if (!s) return;
+    const p = e.changedTouches[0];
+    const dx = p.clientX - s.x;
+    const dy = p.clientY - s.y;
+    if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+      zap(dy < 0 ? 1 : -1);
+      return;
+    }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - s.t < 350) {
+      const now = Date.now();
+      if (now - lastTap.current < 320) {
+        lastTap.current = 0;
+        toggleFs();
+      } else {
+        lastTap.current = now;
+        if (idle) wake();
+        else setIdle(true);
+      }
     }
   };
 
   const source: Source | null = current
     ? { id: current.id, kind: 'video', provider: current.name, url: current.url, format: guessFormat(current.url) === 'auto' ? 'hls' : guessFormat(current.url), tryTs: true, origin: list?.name ?? 'Lista' }
     : null;
+  const nowProg = current ? nowNext(epg.find(current), epg.now).now : undefined;
+  const totalChannels = lists.reduce((a, l) => a + l.channels.length, 0);
 
   return (
-    <main id="contenido" className="tv-page page-enter" data-testid="tv-page">
+    <main id="contenido" className="tv-page page-enter" data-testid="tv-page" data-tab={activeTab}>
       <div className="st-wrap">
-        <header className="st-head tv-head" style={{ ['--accent' as string]: '#ffb000' }}>
+        <div className="tv-topbar">
           <span className="tv-head-icon" aria-hidden="true">
             <IconTv />
           </span>
-          <div>
+          <div className="tv-topbar-title">
             <h1>Tele90 TV</h1>
-            <p>{lists.length ? `${lists.reduce((a, l) => a + l.channels.length, 0)} canales en ${lists.length === 1 ? '1 lista' : `${lists.length} listas`}. Usa CH ▲ y CH ▼ o las flechas para hacer zapping.` : 'Añade una lista de canales para empezar.'}</p>
+            <p>{lists.length ? `${totalChannels} canales en ${lists.length === 1 ? '1 lista' : `${lists.length} listas`}` : 'Añade una lista para empezar'}</p>
           </div>
-        </header>
+          <ProfileSwitch profiles={prof.profiles} profile={prof.profile} onSelect={prof.select} onCreate={prof.create} onManage={() => setTab('listas')} />
+        </div>
 
-        {epg.guides.length > 0 && (
-          <div className="tv-modes" role="tablist" aria-label="Vista">
-            <button type="button" role="tab" className="chip" aria-selected={mode === 'tele'} onClick={() => setMode('tele')}>
-              <IconTv /> Tele
-            </button>
-            <button type="button" role="tab" className="chip" aria-selected={mode === 'guia'} onClick={() => setMode('guia')} data-testid="tv-mode-guia">
-              Programación · {epg.all.length} canales
-            </button>
-          </div>
+        {notice && (
+          <p className="field-ok tv-notice" role="status" data-testid="tv-notice">
+            {notice}
+          </p>
         )}
 
-        {mode === 'guia' && epg.guides.length > 0 && (
+        <nav className="tv-tabs" role="tablist" aria-label="Secciones de la tele">
+          <button type="button" role="tab" aria-selected={activeTab === 'tele'} onClick={() => setTab('tele')} data-testid="tv-tab-tele" disabled={!lists.length}>
+            <IconTv /> Tele
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === 'guia'} onClick={() => setTab('guia')} data-testid="tv-mode-guia" disabled={!epg.guides.length}>
+            Programación{epg.guides.length ? <em>{epg.all.length}</em> : null}
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === 'listas'} onClick={() => setTab('listas')} data-testid="tv-tab-listas">
+            Listas y perfil
+          </button>
+        </nav>
+
+        {activeTab === 'guia' && epg.guides.length > 0 && (
           <FullGuide
             rows={epg.all}
             now={epg.now}
@@ -499,23 +937,31 @@ export function TvPage() {
             onWatch={(c) => {
               const l = lists.find((x) => x.channels.includes(c));
               if (l) setListId(l.id);
-              setMode('tele');
-              setTimeout(() => {
-                setChannelId(c.id);
-                setAttempt(0);
-              });
+              setTab('tele');
+              setTimeout(() => tune(c, l));
               window.scrollTo({ top: 0 });
             }}
           />
         )}
 
-        {mode === 'tele' && ready && list ? (
+        {activeTab === 'tele' && ready && list ? (
           <div className="tv-layout">
-            <div className="tv-now" onKeyDown={onKey}>
-              <div className="tv-set">
-                {current && !playableHere(current) ? (
-                  <OpenOutside key={current.id} channel={current} />
-                ) : (
+            <div
+              className="tv-set"
+              ref={setRef}
+              data-fs={isFs || undefined}
+              data-idle={(idle && isFs) || undefined}
+              onMouseMove={wake}
+              onTouchStart={onTouchStart}
+              onTouchEnd={onTouchEnd}
+              onDoubleClick={(e) => {
+                if ((e.target as HTMLElement).closest('button, a')) return;
+                toggleFs();
+              }}
+            >
+              {current && !playableHere(current) ? (
+                <OpenOutside key={current.id} channel={current} />
+              ) : (
                 <Player
                   source={source}
                   state={current ? states[current.id] : undefined}
@@ -524,30 +970,78 @@ export function TvPage() {
                   hasAlternative={visible.length > 1}
                   onState={(s) => current && setStates((p) => ({ ...p, [current.id]: s }))}
                   onTryNext={() => zap(1)}
-                  onRetry={() => setAttempt((a) => a + 1)}
+                  onRetry={reload}
+                  autoPlay
+                  nativeControls={false}
                   labels={{ next: 'Siguiente canal', empty: 'Elige un canal de la guía.', noAlternative: 'No hay más canales en esta vista.' }}
                 />
-                )}
-                <div className="tv-controls">
-                  <span className="tv-led num" aria-label={current ? `Canal ${number}` : 'Sin canal'} data-testid="tv-led">
-                    CH {String(number).padStart(3, '0')}
-                  </span>
-                  <span className="tv-current">
-                    {current?.logo && <img key={current.logo} src={current.logo} alt="" referrerPolicy="no-referrer" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+              )}
+
+              {current && (osdOn || digits) && (
+                <div className="tv-osd" aria-live="polite" data-testid="tv-osd">
+                  <span className="tv-osd-num num">{digits ? `CH ${digits.padEnd(3, '_')}` : `CH ${String(number).padStart(3, '0')}`}</span>
+                  {!digits && (
+                    <span className="tv-osd-text">
+                      <strong>{current.name}</strong>
+                      {nowProg && <em>{nowProg.t}</em>}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {noAudio && (
+                <p className="tv-noaudio" data-testid="tv-noaudio">
+                  Sin sonido: el audio de este canal va en un formato que el navegador no reproduce. La imagen sí.
+                </p>
+              )}
+
+              {autoMuted && muted && (
+                <button type="button" className="tv-unmute" onClick={toggleMute} data-testid="tv-unmute">
+                  {I.mute} Toca para activar el sonido
+                </button>
+              )}
+
+              {states[current?.id ?? '']?.kind === 'loading' && current && playableHere(current) && (
+                <div className="tv-tuning" aria-hidden="true">
+                  <span />
+                  Sintonizando…
+                </div>
+              )}
+
+              <div className="tv-controls">
+                <span className="tv-led num" aria-label={current ? `Canal ${number}` : 'Sin canal'} data-testid="tv-led">
+                  CH {String(number).padStart(3, '0')}
+                </span>
+                <span className="tv-current">
+                  {current?.logo && <img key={current.logo} src={current.logo} alt="" referrerPolicy="no-referrer" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                  <span>
                     <strong>{current?.name ?? 'Sin canal'}</strong>
-                    {current?.quality && <em>{current.quality}</em>}
+                    {nowProg ? <em>{nowProg.t}</em> : current?.quality ? <em>{current.quality}</em> : null}
                   </span>
-                  <button type="button" className="round-btn" onClick={() => zap(-1)} aria-label="Canal anterior">
-                    ▲
+                </span>
+                <div className="tv-keys">
+                  <button type="button" className="tv-key" onClick={togglePlay} aria-label={paused ? 'Reproducir' : 'Pausar'} disabled={!current}>
+                    {paused ? I.play : I.pause}
                   </button>
-                  <button type="button" className="round-btn" onClick={() => zap(1)} aria-label="Canal siguiente" data-testid="tv-next">
-                    ▼
+                  <button type="button" className="tv-key" onClick={toggleMute} aria-label={muted ? 'Activar sonido' : 'Silenciar'} disabled={!current} data-testid="tv-mute">
+                    {muted ? I.mute : I.sound}
                   </button>
+                  <button type="button" className="tv-key" onClick={reload} aria-label="Recargar canal" disabled={!current} data-testid="tv-reload">
+                    {I.reload}
+                  </button>
+                  <button type="button" className="tv-key" onClick={toggleFs} aria-label={isFs ? 'Salir de pantalla completa' : 'Pantalla completa'} data-testid="tv-fullscreen">
+                    {isFs ? I.exitFull : I.full}
+                  </button>
+                  <span className="tv-ch-rocker">
+                    <button type="button" className="tv-key" onClick={() => zap(-1)} aria-label="Canal anterior">
+                      ▲
+                    </button>
+                    <button type="button" className="tv-key" onClick={() => zap(1)} aria-label="Canal siguiente" data-testid="tv-next">
+                      ▼
+                    </button>
+                  </span>
                 </div>
               </div>
-              {current && playableHere(current) && <QuickOutside channel={current} failed={states[current.id]?.kind === 'error'} />}
-              {current && <EpgNow key={current.id} progs={epg.find(current)} now={epg.now} />}
-              <p className="note">Algunos canales no se dejan ver desde una web (permisos del servidor, región o formato). Si uno falla, pasa al siguiente.</p>
             </div>
 
             <aside className="tv-guide" aria-label="Guía de canales">
@@ -611,98 +1105,123 @@ export function TvPage() {
                 )}
               </div>
             </aside>
+
+            <div className="tv-info">
+              {current && playableHere(current) && <QuickOutside channel={current} failed={states[current.id]?.kind === 'error'} />}
+              {current && <EpgNow key={current.id} progs={epg.find(current)} now={epg.now} />}
+              <p className="note tv-hints">
+                <b>Mando:</b> ▲ ▼ o desliza arriba/abajo sobre la tele para cambiar de canal · teclea el número del canal · <kbd>F</kbd> pantalla completa (o doble toque) · <kbd>M</kbd> silencio · <kbd>R</kbd> recargar.
+              </p>
+            </div>
           </div>
         ) : null}
 
-        <AddList
-          onList={(name, text, url) => {
-            const pl = addList(name, text, url);
-            setListId(pl.id);
-            setGroup('todos');
-            return pl;
-          }}
-          onGuide={(src, name, progress, chunks) => epg.load(src, name, progress, chunks)}
-          suggestions={SUGGESTED_GUIDES.filter((g) => !epg.guides.some((x) => x.url === g.url))}
-          status={(r) => {
-            if (r.kind === 'list') {
-              const l = r.list;
-              if (!l.channels.length) {
-                const why = [l.skipped.other ? `${l.skipped.other} son de un tipo que el navegador no reproduce (rtmp, acestream…)` : '', l.skipped.invalid ? `${l.skipped.invalid} tienen direcciones rotas` : '']
-                  .filter(Boolean)
-                  .join(' y ');
-                return `La lista «${l.name}» se ha leído pero no trae ningún canal que se pueda usar${why ? `: ${why}` : ''}.`;
-              }
-              return `Lista «${l.name}» añadida: ${l.channels.length} canales.${l.epgUrl ? ' Trae su propia guía de programación: la tienes en «Tus listas».' : ''}`;
-            }
-            const g = r.guide;
-            const n = Object.keys(g.progs).length;
-            const total = Object.values(g.progs).reduce((a, p) => a + p.length, 0);
-            return `Guía «${g.name}» cargada: ${total.toLocaleString('es-ES')} programas de ${n} canales para hoy y mañana. Los canales de tus listas que coincidan por nombre o tvg-id ya la muestran.`;
-          }}
-        />
+        {activeTab === 'listas' && (
+          <>
+            <AddList
+              onList={(name, text, url) => {
+                const pl = addList(name, text, url);
+                setListId(pl.id);
+                setGroup('todos');
+                return pl;
+              }}
+              onGuide={(src, name, progress, chunks) => epg.load(src, name, progress, chunks)}
+              suggestions={SUGGESTED_GUIDES.filter((g) => !epg.guides.some((x) => x.url === g.url))}
+              onWatch={() => setTab('tele')}
+              status={(r) => {
+                if (r.kind === 'list') {
+                  const l = r.list;
+                  if (!l.channels.length) {
+                    const why = [l.skipped.other ? `${l.skipped.other} son de un tipo que el navegador no reproduce (rtmp, acestream…)` : '', l.skipped.invalid ? `${l.skipped.invalid} tienen direcciones rotas` : '']
+                      .filter(Boolean)
+                      .join(' y ');
+                    return `La lista «${l.name}» se ha leído pero no trae ningún canal que se pueda usar${why ? `: ${why}` : ''}.`;
+                  }
+                  return `Lista «${l.name}» añadida: ${l.channels.length} canales.${l.epgUrl ? ' Trae su propia guía de programación: la tienes en «Tus listas».' : ''}`;
+                }
+                const g = r.guide;
+                const n = Object.keys(g.progs).length;
+                const total = Object.values(g.progs).reduce((a, p) => a + p.length, 0);
+                return `Guía «${g.name}» cargada: ${total.toLocaleString('es-ES')} programas de ${n} canales para hoy y mañana. Los canales de tus listas que coincidan por nombre o tvg-id ya la muestran.`;
+              }}
+            />
 
-        {lists.length > 0 && (
-          <section className="panel">
-            <h2>Tus listas</h2>
-            <ul className="list-plain">
-              {lists.map((l) => (
-                <li key={l.id} className="card-row">
-                  <div>
-                    <strong>{l.name}</strong>
-                    <div className="sub">
-                      {l.channels.length} canales.
-                      {l.skipped.http ? ` ${l.skipped.http} van por http y se abren fuera de la web.` : ''}
-                      {l.skipped.invalid ? ` ${l.skipped.invalid} con direcciones no válidas.` : ''}
-                      {l.skipped.other ? ` ${l.skipped.other} de tipo rtmp, acestream u otros que el navegador no reproduce.` : ''}
-                    </div>
-                  </div>
-                  <div className="btns">
-                    {l.epgUrl && !epg.guides.some((g) => g.url === l.epgUrl) && (
-                      <button type="button" className="small-btn" disabled={!!epg.busy} onClick={() => epg.load(l.epgUrl!, `Guía de ${l.name}`).catch(() => undefined)}>
-                        Cargar su guía
-                      </button>
-                    )}
-                    <button type="button" className="small-btn" onClick={() => removeList(l.id)}>
-                      Quitar
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {epg.guides.length > 0 && (
-          <section className="panel" data-testid="tv-guides">
-            <h2>Guías de programación</h2>
-            {list && (
-              <p className="sub">
-                {withGuide} de {list.channels.length} canales de «{list.name}» tienen guía.
-              </p>
+            {lists.length > 0 && (
+              <section className="panel" data-testid="tv-lists-panel">
+                <h2>Tus listas</h2>
+                <ul className="list-plain">
+                  {lists.map((l) => (
+                    <li key={l.id} className="card-row">
+                      <div>
+                        <strong>{l.name}</strong>
+                        <div className="sub">
+                          {l.channels.length} canales.
+                          {l.skipped.http ? ` ${l.skipped.http} van por http y se abren fuera de la web.` : ''}
+                          {l.skipped.invalid ? ` ${l.skipped.invalid} con direcciones no válidas.` : ''}
+                          {l.skipped.other ? ` ${l.skipped.other} de tipo rtmp, acestream u otros que el navegador no reproduce.` : ''}
+                        </div>
+                      </div>
+                      <div className="btns">
+                        {l.epgUrl && !epg.guides.some((g) => g.url === l.epgUrl) && (
+                          <button type="button" className="small-btn" disabled={!!epg.busy} onClick={() => epg.load(l.epgUrl!, `Guía de ${l.name}`).catch(() => undefined)}>
+                            Cargar su guía
+                          </button>
+                        )}
+                        <button type="button" className="small-btn" onClick={() => removeList(l.id)}>
+                          Quitar
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-            <ul className="list-plain">
-              {epg.guides.map((g) => (
-                <li key={g.id} className="card-row">
-                  <div>
-                    <strong>{g.name}</strong>
-                    <div className="sub">
-                      {Object.keys(g.progs).length} canales, {Object.values(g.progs).reduce((a, p) => a + p.length, 0).toLocaleString('es-ES')} programas. Actualizada{' '}
-                      {new Date(g.updatedAt).toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.
-                    </div>
-                  </div>
-                  <div className="btns">
-                    {g.url && (
-                      <button type="button" className="small-btn" disabled={!!epg.busy} onClick={() => epg.load(g.url!, g.name).catch(() => undefined)}>
-                        {epg.busy === g.name ? 'Actualizando…' : 'Actualizar'}
-                      </button>
-                    )}
-                    <button type="button" className="small-btn" onClick={() => epg.remove(g.id)}>
-                      Quitar
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+            {epg.guides.length > 0 && (
+              <section className="panel" data-testid="tv-guides">
+                <h2>Guías de programación</h2>
+                {list && (
+                  <p className="sub">
+                    {withGuide} de {list.channels.length} canales de «{list.name}» tienen guía.
+                  </p>
+                )}
+                <ul className="list-plain">
+                  {epg.guides.map((g) => (
+                    <li key={g.id} className="card-row">
+                      <div>
+                        <strong>{g.name}</strong>
+                        <div className="sub">
+                          {Object.keys(g.progs).length} canales, {Object.values(g.progs).reduce((a, p) => a + p.length, 0).toLocaleString('es-ES')} programas. Actualizada{' '}
+                          {new Date(g.updatedAt).toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.
+                        </div>
+                      </div>
+                      <div className="btns">
+                        {g.url && (
+                          <button type="button" className="small-btn" disabled={!!epg.busy} onClick={() => epg.load(g.url!, g.name).catch(() => undefined)}>
+                            {epg.busy === g.name ? 'Actualizando…' : 'Actualizar'}
+                          </button>
+                        )}
+                        <button type="button" className="small-btn" onClick={() => epg.remove(g.id)}>
+                          Quitar
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {prof.profile && (
+              <ProfilePanel
+                pid={pid}
+                profiles={prof.profiles}
+                profile={prof.profile}
+                persisted={prof.persisted}
+                onRename={(n) => prof.rename(pid, n)}
+                onRemove={() => prof.remove(pid)}
+                onImported={onImported}
+                reloadGuide={(url, name) => epg.load(url, name)}
+              />
+            )}
+          </>
         )}
       </div>
     </main>
