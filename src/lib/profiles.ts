@@ -21,6 +21,9 @@ export const PROFILE_COLORS = ['#ffb000', '#ff5a4e', '#3fb6ff', '#5ee08a', '#c77
 /** Clave de almacenamiento de un dato para un perfil. */
 export const profileKey = (pid: string, base: string) => (pid === DEFAULT_PROFILE ? base : `${base}:${pid}`);
 
+/** Perfil de TV activo (también lo usan las fichas de partido para su canal de inicio). */
+export const currentProfileId = () => readCurrent();
+
 const readCurrent = () => {
   try {
     return localStorage.getItem(CURRENT) ?? DEFAULT_PROFILE;
@@ -86,7 +89,7 @@ export function useProfiles() {
       const next = profiles.filter((p) => p.id !== id);
       if (!next.length) return;
       save(next);
-      for (const base of ['tv-lists', 'tv-favs', 'tv-epg']) await dbSet(profileKey(id, base), undefined);
+      for (const base of ['tv-lists', 'tv-favs', 'tv-epg', 'tv-secciones']) await dbSet(profileKey(id, base), undefined);
       if (current === id) select(next[0].id);
     },
     [profiles, current, select],
@@ -106,13 +109,16 @@ export interface Backup {
   lists: unknown[];
   favs: string[];
   guideUrls: { name: string; url: string }[];
+  /** Canal de inicio por apartado (NFL, fútbol, LaLiga…). */
+  sections?: Record<string, unknown>;
 }
 
 export async function exportProfile(pid: string, profile: Profile): Promise<Backup> {
-  const [lists, favs, guides] = await Promise.all([
+  const [lists, favs, guides, sections] = await Promise.all([
     dbGet<unknown[]>(profileKey(pid, 'tv-lists')),
     dbGet<string[]>(profileKey(pid, 'tv-favs')),
     dbGet<{ name: string; url?: string }[]>(profileKey(pid, 'tv-epg')),
+    dbGet<Record<string, unknown>>(profileKey(pid, 'tv-secciones')),
   ]);
   return {
     app: 'tele90',
@@ -123,6 +129,7 @@ export async function exportProfile(pid: string, profile: Profile): Promise<Back
     lists: lists ?? [],
     favs: favs ?? [],
     guideUrls: (guides ?? []).filter((g): g is { name: string; url: string } => !!g.url).map((g) => ({ name: g.name, url: g.url })),
+    sections: sections ?? {},
   };
 }
 
@@ -143,10 +150,32 @@ export function readBackup(text: string): Backup {
     lists: data.lists,
     favs: Array.isArray(data.favs) ? data.favs.filter((f) => typeof f === 'string') : [],
     guideUrls: Array.isArray(data.guideUrls) ? data.guideUrls.filter((g) => typeof g?.url === 'string' && /^https?:\/\//.test(g.url)).map((g) => ({ name: String(g.name ?? 'Guía').slice(0, 60), url: g.url })) : [],
+    sections: cleanSections(data.sections),
   };
 }
 
 export async function writeBackup(pid: string, b: Backup) {
   await dbSet(profileKey(pid, 'tv-lists'), b.lists);
   await dbSet(profileKey(pid, 'tv-favs'), b.favs);
+  await dbSet(profileKey(pid, 'tv-secciones'), b.sections ?? {});
+}
+
+/** Solo se aceptan canales con dirección http(s) y textos cortos. */
+function cleanSections(raw: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, Record<string, unknown>>)) {
+    if (!/^[\w.-]{1,40}$/.test(k) || !v || typeof v.url !== 'string' || !/^https?:\/\//.test(v.url) || typeof v.channelId !== 'string') continue;
+    out[k] = {
+      channelId: v.channelId.slice(0, 40),
+      name: String(v.name ?? 'Canal').slice(0, 80),
+      url: v.url.slice(0, 2048),
+      logo: typeof v.logo === 'string' && /^https:\/\//.test(v.logo) ? v.logo : undefined,
+      insecure: v.url.startsWith('http://'),
+      tvgId: typeof v.tvgId === 'string' ? v.tvgId.slice(0, 80) : undefined,
+      listName: typeof v.listName === 'string' ? v.listName.slice(0, 60) : undefined,
+      pickedAt: String(v.pickedAt ?? new Date().toISOString()),
+    };
+  }
+  return out;
 }

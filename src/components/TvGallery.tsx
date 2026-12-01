@@ -5,6 +5,7 @@ import { matchVars } from '../lib/teamLook';
 import type { GalleryMode } from '../lib/agenda';
 import { DemoBadge, nick, ProgressBar, RollNumber, StatusBadge, TeamLogo } from './bits';
 import { IconLeft, IconRight } from './icons';
+import { pickForMatch, useSections } from '../lib/sections';
 
 interface Props {
   sport: Sport;
@@ -42,6 +43,7 @@ function ModeSwitch({ mode, onMode }: { mode: GalleryMode; onMode: (m: GalleryMo
 }
 
 export function TvGallery({ sport, matches, mode, onMode, selectedId, reduced, onSelect, onOpen }: Props) {
+  const { map: secMap } = useSections();
   const trackRef = useRef<HTMLDivElement>(null);
   const tvRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const initialIndex = Math.max(0, matches.findIndex((m) => m.id === selectedId));
@@ -250,9 +252,18 @@ export function TvGallery({ sport, matches, mode, onMode, selectedId, reduced, o
                             <br />
                             {fmtDay(m.start)}
                           </span>
-                          <span>
-                            {m.sources.length} {m.sources.length === 1 ? 'fuente' : 'fuentes'}
-                          </span>
+                          {(() => {
+                            const sec = pickForMatch(secMap, m);
+                            return sec ? (
+                              <span className="screen-channel" data-testid="tv-section-channel">
+                                ▶ {sec.pick.name}
+                              </span>
+                            ) : (
+                              <span>
+                                {m.sources.length} {m.sources.length === 1 ? 'fuente' : 'fuentes'}
+                              </span>
+                            );
+                          })()}
                         </div>
                         {m.status !== 'scheduled' && <ProgressBar match={m} />}
                       </div>

@@ -353,3 +353,53 @@ test('TV: perfiles separados, que se recuerdan, y copia de seguridad', async ({ 
   await expect(page.getByTestId('tv-profile')).toContainText('Yo');
   await expect(page.getByTestId('tv-channels').locator('.tv-ch')).toHaveCount(3);
 });
+
+test('TV: canal de inicio por apartado: NFL y fútbol arrancan con el canal elegido de la lista', async ({ page }) => {
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-url').fill('https://listas.example.org/mi-lista.m3u');
+  await page.getByRole('button', { name: 'Añadir lista' }).click();
+  await expect(msg(page)).toContainText('3 canales');
+  await expect(page.getByTestId('tv-go-sections')).toBeVisible();
+
+  // Desde el panel: «TV Uno» para todo el fútbol
+  const panel = page.getByTestId('tv-sections');
+  const futbol = panel.locator('[data-section="futbol"]');
+  await futbol.getByRole('button', { name: 'Elegir' }).click();
+  await futbol.getByTestId('tv-sec-search').fill('uno');
+  await futbol.getByRole('button', { name: /TV Uno/ }).click();
+  await expect(futbol).toContainText('TV Uno');
+  await expect(panel.locator('[data-section="esp.1"]')).toContainText('Usa el de Fútbol: TV Uno');
+
+  // Desde la tele: el canal que estás viendo, para la NFL
+  await tele(page);
+  await page.getByTestId('tv-channels').locator('.tv-ch').nth(1).locator('.tv-ch-main').click();
+  await expect(page.getByTestId('tv-led')).toHaveText('CH 002');
+  const nfl = page.getByTestId('tv-pin').locator('[data-section="nfl"]');
+  await nfl.click();
+  await expect(nfl).toHaveAttribute('aria-pressed', 'true');
+
+  // Las teles de la NFL lo anuncian y la ficha arranca con ese canal
+  await page.goto('/#/');
+  const active = page.locator('.tv[data-active="true"]');
+  await expect(active.getByTestId('tv-section-channel')).toContainText('TV Dos');
+  await active.click();
+  await expect(page.getByTestId('match-page')).toBeVisible();
+  await expect(page.getByTestId('section-channel')).toContainText('Tu canal de NFL');
+  await expect(page.getByTestId('section-channel').locator('.source-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('video')).toBeVisible();
+  await expect(page.getByTestId('video')).toHaveJSProperty('currentSrc', 'https://tv.example.org/canal-dos.webm');
+
+  // Fútbol: otro canal
+  await page.goto('/#/futbol');
+  await page.locator('.tv[data-active="true"]').click();
+  await expect(page.getByTestId('section-channel')).toContainText('TV Uno');
+  await expect(page.getByTestId('video')).toHaveJSProperty('currentSrc', 'https://tv.example.org/canal-uno.webm');
+
+  // Quitar el de la NFL: vuelve a las fuentes del partido
+  await page.goto('/#/tv');
+  await page.getByTestId('tv-pin').locator('[data-section="nfl"]').click();
+  await page.goto('/#/');
+  await page.locator('.tv[data-active="true"]').click();
+  await expect(page.getByTestId('match-page')).toBeVisible();
+  await expect(page.getByTestId('section-channel')).toHaveCount(0);
+});

@@ -13,6 +13,9 @@ import { useStore } from '../lib/store';
 import { fmtDay, fmtLong } from '../lib/time';
 import type { Match, PlaybackState, Source } from '../lib/types';
 import { domainOf, isRelative, toEmbedUrl } from '../lib/url';
+import { playableHere } from '../lib/iptv';
+import { channelFromPick, pickForMatch, sectionLabel, sourceFromPick, useSections } from '../lib/sections';
+import { OpenOutside } from './TvPage';
 
 interface Props {
   match: Match | undefined;
@@ -42,9 +45,16 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
       })),
     [hl.videos, hl.handle],
   );
-  const allSources = useMemo(() => [...hlSources, ...(match?.sources ?? [])], [hlSources, match]);
-  const defaultSource = useMemo(() => hlSources[0] ?? match?.sources.find((s) => s.kind !== 'external') ?? match?.sources[0], [match, hlSources]);
-  const source = allSources.find((s) => s.id === selectedSource) ?? defaultSource ?? null;
+  // Canal elegido en la TV para el apartado de este partido (NFL, fútbol o su competición): sale de primeras.
+  const sections = useSections();
+  const sec = pickForMatch(sections.map, match);
+  const secSource = useMemo(() => (sec ? sourceFromPick(sec.pick, sec.section) : null), [sec?.pick, sec?.section]); // eslint-disable-line react-hooks/exhaustive-deps
+  const secChannel = useMemo(() => (sec ? channelFromPick(sec.pick) : null), [sec?.pick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allSources = useMemo(() => [...(secSource ? [secSource] : []), ...hlSources, ...(match?.sources ?? [])], [secSource, hlSources, match]);
+  const defaultSource = useMemo(() => secSource ?? hlSources[0] ?? match?.sources.find((s) => s.kind !== 'external') ?? match?.sources[0], [match, hlSources, secSource]);
+  // Hasta saber si hay canal del apartado no se arranca nada (evita empezar con otra fuente y saltar)
+  const source = sections.ready ? (allSources.find((s) => s.id === selectedSource) ?? defaultSource ?? null) : null;
+  const onSecChannel = !!secSource && source?.id === secSource.id;
 
   useEffect(() => {
     document.title = match ? `${match.home.short}–${match.away.short} | Tele90` : 'Partido no encontrado | Tele90';
@@ -249,8 +259,12 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
 
       <div className="watch">
         <div className="watch-main">
+        {onSecChannel && secChannel && !playableHere(secChannel) ? (
+          <OpenOutside key={secChannel.id} channel={secChannel} />
+        ) : (
         <Player
           source={source}
+          autoPlay={onSecChannel}
           state={source ? state(source.id) : undefined}
           online={online}
           attempt={attempt}
@@ -262,6 +276,7 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
             setAttempt((a) => a + 1);
           }}
         />
+        )}
 
         {hl.status !== 'off' && (
           <section className="highlights" aria-labelledby="resumenes-titulo" data-testid="highlights">
@@ -317,6 +332,34 @@ export function MatchPage({ match, selectedSource, onSelectSource, onBack }: Pro
             Fuentes <span className="num">{match.sources.length}</span>
           </h2>
           <div data-testid="source-list" className="source-groups">
+            {sec && secSource && (
+              <section className="source-group" data-section-channel data-testid="section-channel">
+                <h3>
+                  Tu canal de {sectionLabel(sec.section)}
+                  <a className="linkish" href={hrefFor({ name: 'tv' })}>
+                    Cambiar
+                  </a>
+                </h3>
+                <ul className="source-list">
+                  <li className="source-item">
+                    <button type="button" className="source-btn" aria-pressed={onSecChannel} onClick={() => select(secSource.id)} data-source={secSource.id}>
+                      <span className="kind-icon">
+                        <KindIcon kind="video" />
+                      </span>
+                      <span>
+                        <strong>{sec.pick.name}</strong>
+                        <span className="line">
+                          <span>Canal de tu lista</span>
+                          {sec.pick.listName && <span>{sec.pick.listName}</span>}
+                          {secChannel && !playableHere(secChannel) && <span>se abre fuera (http)</span>}
+                        </span>
+                        <StateLine state={playback[secSource.id]} kind="video" />
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </section>
+            )}
             {[
               ['Oficiales y datos', match.sources.filter((x) => !isMine(x))],
               ['Tus enlaces', match.sources.filter(isMine)],

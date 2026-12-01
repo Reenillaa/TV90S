@@ -5448,3 +5448,129 @@ legend {
   color: var(--ink-2);
   pointer-events: none;
 }
+
+/* ═════════ TV: canal de inicio por apartado ═════════ */
+.tv-sections > p {
+  color: var(--ink-2);
+  margin: 0 0 12px;
+}
+.tv-sec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.tv-sec-row {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.tv-sec-row[data-child] {
+  margin-left: 18px;
+}
+.tv-sec-row[data-set] {
+  border-color: var(--amber-glow);
+  background: var(--amber-soft);
+}
+.tv-sec-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tv-sec-label {
+  min-width: 7.5em;
+}
+.tv-sec-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.tv-sec-pick > span:last-child,
+.tv-sec-result > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.tv-sec-pick b,
+.tv-sec-result b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-sec-pick em,
+.tv-sec-result em {
+  font-style: normal;
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+.tv-sec-main .btns {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.tv-sec-edit {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tv-sec-edit > .small-btn {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-sec-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 320px;
+  overflow: auto;
+}
+.tv-sec-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.tv-sec-result:hover,
+.tv-sec-result:focus-visible {
+  border-color: var(--amber);
+}
+.tv-pin {
+  display: grid;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+}
+.tv-pin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.screen-channel {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--amber);
+  font-weight: 700;
+}
+.source-group[data-section-channel] h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}

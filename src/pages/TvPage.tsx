@@ -7,6 +7,7 @@ import { DEFAULT_PROFILE, exportProfile, readBackup, useProfiles, writeBackup, t
 import { useStore } from '../lib/store';
 import type { PlaybackState, Source } from '../lib/types';
 import { guessFormat } from '../lib/url';
+import { pickFromChannel, SECTIONS, useSections, type SectionMap, type SectionPick } from '../lib/sections';
 
 const lastKey = (pid: string) => (pid === DEFAULT_PROFILE ? 'tele90:tv-ultimo' : `tele90:tv-ultimo:${pid}`);
 const readLast = (pid: string): { list?: string; channel?: string } => {
@@ -18,7 +19,7 @@ const readLast = (pid: string): { list?: string; channel?: string } => {
 };
 
 /** Panel para emisiones http: el navegador no las reproduce dentro de una web https. */
-function OpenOutside({ channel }: { channel: Channel }) {
+export function OpenOutside({ channel }: { channel: Channel }) {
   const { vlc, android, ios } = externalOpeners(channel);
   const [copied, setCopied] = useState(false);
   const download = () => {
@@ -116,12 +117,14 @@ function AddList({
   status,
   suggestions = [],
   onWatch,
+  onSections,
 }: {
   onList: (name: string, text: string, url?: string) => Playlist;
   onGuide: (src: string | File, name: string, progress: (p: { bytes: number }) => void, chunks: AsyncIterable<string>) => Promise<Guide>;
   status?: (r: Ingest) => string;
   suggestions?: { name: string; url: string }[];
   onWatch?: () => void;
+  onSections?: () => void;
 }) {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -225,6 +228,11 @@ function AddList({
               Ver canales
             </button>
           )}
+          {msg.watch && onSections && (
+            <button type="button" className="small-btn tv-watch" onClick={onSections} data-testid="tv-go-sections">
+              Elegir canal por apartado
+            </button>
+          )}
           {msg.href && (
             <span className="tv-blocked-help">
               Truco: <a href={msg.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">abre la dirección</a>, se descargará un archivo (a veces se llama
@@ -245,6 +253,138 @@ const SUGGESTED_GUIDES = [
   { name: 'dobleM España (con pósters)', url: DOBLEM + 'guiatv_sincolor.xml.gz' },
   { name: 'dobleM España (imágenes fanart)', url: DOBLEM + 'guiafanart_sincolor.xml.gz' },
 ];
+
+const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Qué canal sale de primeras en cada apartado (NFL, fútbol, LaLiga…). */
+function SectionsPanel({ lists, map, onSet, current, currentList }: { lists: Playlist[]; map: SectionMap; onSet: (section: string, pick: SectionPick | null) => void; current?: Channel; currentList?: Playlist }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const all = useMemo(() => lists.flatMap((l) => l.channels.map((c) => ({ c, l }))), [lists]);
+  const results = useMemo(() => {
+    const k = norm(q.trim());
+    if (!k) return [];
+    return all.filter((x) => norm(x.c.name).includes(k)).slice(0, 12);
+  }, [all, q]);
+  const choose = (section: string, c: Channel, l?: Playlist) => {
+    onSet(section, pickFromChannel(c, l?.name));
+    setEditing(null);
+    setQ('');
+  };
+  return (
+    <section className="panel tv-sections" id="tv-apartados" aria-labelledby="tv-apartados-titulo" data-testid="tv-sections">
+      <h2 id="tv-apartados-titulo">Canal de inicio por apartado</h2>
+      <p>
+        Elige un canal de tus listas para cada apartado. Al abrir cualquier partido de ese apartado (las teles de la portada o la agenda), arranca con ese canal. El de una
+        competición manda sobre el de «Fútbol (todo)».
+      </p>
+      {!all.length ? (
+        <p className="note">Añade primero una lista de canales.</p>
+      ) : (
+        <ul className="tv-sec-list">
+          {SECTIONS.map((sec) => {
+            const pick = map[sec.id];
+            const inherited = !pick && sec.parent ? map[sec.parent] : undefined;
+            const open = editing === sec.id;
+            return (
+              <li key={sec.id} className="tv-sec-row" data-child={sec.parent ? true : undefined} data-set={pick ? true : undefined} data-section={sec.id}>
+                <div className="tv-sec-main">
+                  <strong className="tv-sec-label">{sec.label}</strong>
+                  <span className="tv-sec-pick">
+                    {pick ? (
+                      <>
+                        <span className="tv-ch-logo">{pick.logo ? <img src={pick.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                        <span>
+                          <b>{pick.name}</b>
+                          {pick.listName && <em>{pick.listName}</em>}
+                        </span>
+                      </>
+                    ) : inherited ? (
+                      <em>Usa el de Fútbol: {inherited.name}</em>
+                    ) : (
+                      <em>Sin canal: se usan las fuentes del partido</em>
+                    )}
+                  </span>
+                  <span className="btns">
+                    <button
+                      type="button"
+                      className="small-btn"
+                      aria-expanded={open}
+                      onClick={() => {
+                        setEditing(open ? null : sec.id);
+                        setQ('');
+                      }}
+                    >
+                      {open ? 'Cerrar' : pick ? 'Cambiar' : 'Elegir'}
+                    </button>
+                    {pick && (
+                      <button type="button" className="small-btn" onClick={() => onSet(sec.id, null)} aria-label={`Quitar el canal de ${sec.label}`}>
+                        Quitar
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {open && (
+                  <div className="tv-sec-edit">
+                    {current && (
+                      <button type="button" className="small-btn primary" onClick={() => choose(sec.id, current, currentList)}>
+                        Usar el que estoy viendo: {current.name}
+                      </button>
+                    )}
+                    <input className="tv-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar canal en tus listas (p. ej. La 1)" aria-label={`Buscar canal para ${sec.label}`} autoFocus data-testid="tv-sec-search" />
+                    {q.trim() && (
+                      <ul className="tv-sec-results">
+                        {results.length === 0 ? (
+                          <li className="note">Ningún canal se llama así.</li>
+                        ) : (
+                          results.map(({ c, l }) => (
+                            <li key={l.id + c.id}>
+                              <button type="button" className="tv-sec-result" onClick={() => choose(sec.id, c, l)}>
+                                <span className="tv-ch-logo">{c.logo ? <img src={c.logo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <IconTv />}</span>
+                                <span>
+                                  <b>{c.name}</b>
+                                  <em>
+                                    {l.name}
+                                    {c.insecure ? ' · http' : ''}
+                                  </em>
+                                </span>
+                              </button>
+                            </li>
+                          ))
+                        )}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Fijar el canal sintonizado como canal de inicio de uno o varios apartados. */
+function PinToSections({ channel, list, map, onSet }: { channel: Channel; list?: Playlist; map: SectionMap; onSet: (section: string, pick: SectionPick | null) => void }) {
+  return (
+    <div className="tv-pin" data-testid="tv-pin">
+      <span>
+        Que <strong>{channel.name}</strong> salga de inicio en:
+      </span>
+      <div className="tv-pin-chips">
+        {SECTIONS.map((sec) => {
+          const on = map[sec.id]?.channelId === channel.id;
+          return (
+            <button key={sec.id} type="button" className="chip" aria-pressed={on} onClick={() => onSet(sec.id, on ? null : pickFromChannel(channel, list?.name))} data-section={sec.id}>
+              {sec.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 type GuideRow = { key: string; id: string; name: string; icon?: string; progs: Prog[] };
 
@@ -644,6 +784,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
   const { online } = useStore();
   const { lists, favs, ready, addList, removeList, toggleFav } = useTv(pid);
   const epg = useGuides(pid);
+  const sections = useSections(pid);
   const last = useMemo(() => readLast(pid), [pid]);
   const [tab, setTab] = useState<Tab | null>(null);
   const [listId, setListId] = useState<string | undefined>(last.list);
@@ -1108,6 +1249,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
 
             <div className="tv-info">
               {current && playableHere(current) && <QuickOutside channel={current} failed={states[current.id]?.kind === 'error'} />}
+              {current && <PinToSections channel={current} list={list} map={sections.map} onSet={sections.set} />}
               {current && <EpgNow key={current.id} progs={epg.find(current)} now={epg.now} />}
               <p className="note tv-hints">
                 <b>Mando:</b> ▲ ▼ o desliza arriba/abajo sobre la tele para cambiar de canal · teclea el número del canal · <kbd>F</kbd> pantalla completa (o doble toque) · <kbd>M</kbd> silencio · <kbd>R</kbd> recargar.
@@ -1128,6 +1270,7 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
               onGuide={(src, name, progress, chunks) => epg.load(src, name, progress, chunks)}
               suggestions={SUGGESTED_GUIDES.filter((g) => !epg.guides.some((x) => x.url === g.url))}
               onWatch={() => setTab('tele')}
+              onSections={() => document.getElementById('tv-apartados')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
               status={(r) => {
                 if (r.kind === 'list') {
                   const l = r.list;
@@ -1145,6 +1288,8 @@ function TvProfileView({ pid, prof, onImported, notice }: { pid: string; prof: R
                 return `Guía «${g.name}» cargada: ${total.toLocaleString('es-ES')} programas de ${n} canales para hoy y mañana. Los canales de tus listas que coincidan por nombre o tvg-id ya la muestran.`;
               }}
             />
+
+            {lists.length > 0 && <SectionsPanel lists={lists} map={sections.map} onSet={sections.set} current={current} currentList={list} />}
 
             {lists.length > 0 && (
               <section className="panel" data-testid="tv-lists-panel">
